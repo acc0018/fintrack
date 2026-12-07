@@ -576,9 +576,9 @@ export default function App() {
 
   const tabs = [
     { id: "inicio", n: "Inicio", i: I.home },
-    { id: "anadir", n: "Añadir", i: I.plus },
-    { id: "inversiones", n: "Inversiones", i: I.chart },
     { id: "gastos", n: "Gastos", i: I.list },
+    { id: "inversiones", n: "Inversiones", i: I.chart },
+    { id: "anadir", n: "Añadir", i: I.plus },
   ];
 
   return (
