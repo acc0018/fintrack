@@ -3,16 +3,14 @@ import { useState, useEffect, useMemo } from "react";
 /* ---------- constantes y utilidades ---------- */
 
 const CATS = [
-  { n: "Vivienda", e: "🏠", c: "#7c5cff" },
-  { n: "Alimentación", e: "🛒", c: "#38d6c4" },
-  { n: "Transporte", e: "🚗", c: "#ffb347" },
-  { n: "Ocio", e: "🎬", c: "#ff6b81" },
-  { n: "Salud", e: "💊", c: "#3ddc97" },
-  { n: "Suscripciones", e: "📺", c: "#4b9bff" },
-  { n: "Restauración", e: "🍽️", c: "#f06bd9" },
-  { n: "Otros", e: "✨", c: "#8d93b8" },
+  { n: "Novia", e: "❤️", c: "#ff6b81" },
+  { n: "Ocio", e: "🎬", c: "#7c5cff" },
+  { n: "Salud", e: "💪", c: "#3ddc97" },
+  { n: "Ropa", e: "👕", c: "#ffb347" },
+  { n: "Varios", e: "✨", c: "#8d93b8" },
 ];
 const catOf = (n) => CATS.find((c) => c.n === n) || CATS[CATS.length - 1];
+const catValida = (n) => (CATS.some((c) => c.n === n) ? n : "Varios");
 
 const TIPOS_INV = ["Fondo indexado", "ETF", "Acciones", "Cripto", "Otro"];
 const MESES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
@@ -60,9 +58,9 @@ async function leerExtracto(/* file */) {
   await new Promise((r) => setTimeout(r, 1200));
   const d = hoy();
   return [
-    { fecha: d, importe: 42.5, categoria: "Alimentación", nota: "Mercadona (demo)" },
-    { fecha: d, importe: 12.99, categoria: "Suscripciones", nota: "Netflix (demo)" },
-    { fecha: d, importe: 31.2, categoria: "Restauración", nota: "Restaurante (demo)" },
+    { fecha: d, importe: 42.5, categoria: "Varios", nota: "Mercadona (demo)" },
+    { fecha: d, importe: 12.99, categoria: "Ocio", nota: "Netflix (demo)" },
+    { fecha: d, importe: 31.2, categoria: "Novia", nota: "Cena (demo)" },
   ];
 }
 
@@ -118,24 +116,82 @@ function Donut({ datos, total }) {
   );
 }
 
-function FilaGasto({ g, onDel }) {
+function FilaGasto({ g, onOpen }) {
   const c = catOf(g.categoria);
   return (
-    <div className="row">
+    <div className="row click" role="button" onClick={() => onOpen && onOpen(g)}>
       <div className="ico" style={{ background: c.c + "26" }}>{c.e}</div>
       <div className="mid">
         <div className="t">{g.nota || g.categoria}</div>
         <div className="s">{g.categoria}</div>
       </div>
       <div className="amt">−{eur(g.importe)}</div>
-      {onDel && <button className="del" onClick={() => onDel(g.id)} aria-label="Borrar">✕</button>}
+    </div>
+  );
+}
+
+/* ---------- ventana de detalle / edición ---------- */
+
+function DetalleGasto({ gasto, onClose, onSave, onDelete }) {
+  const [importe, setImporte] = useState(String(gasto.importe).replace(".", ","));
+  const [categoria, setCategoria] = useState(catValida(gasto.categoria));
+  const [fecha, setFecha] = useState(gasto.fecha);
+  const [nota, setNota] = useState(gasto.nota || "");
+  const [confirmar, setConfirmar] = useState(false);
+  const c = catOf(categoria);
+  const n = parseFloat(String(importe).replace(",", "."));
+
+  function guardar(e) {
+    e.preventDefault();
+    if (!n || n <= 0 || !fecha) return;
+    onSave({ ...gasto, importe: n, categoria, fecha, nota: nota.trim() });
+  }
+
+  return (
+    <div className="sheet-bg" onClick={onClose}>
+      <form className="sheet" onClick={(e) => e.stopPropagation()} onSubmit={guardar}>
+        <div className="sheet-head">
+          <div className="ico" style={{ background: c.c + "26", width: 52, height: 52, fontSize: 26 }}>{c.e}</div>
+          <div>
+            <h3 style={{ margin: 0 }}>Detalle del gasto</h3>
+            <div className="s" style={{ color: "var(--muted)", fontSize: 13, marginTop: 2 }}>{fechaLarga(fecha)}</div>
+          </div>
+        </div>
+
+        <label className="field"><span>Importe (€)</span>
+          <input inputMode="decimal" value={importe} onChange={(e) => setImporte(e.target.value)} />
+        </label>
+        <div className="field"><span>Categoría</span>
+          <div className="chips" style={{ marginBottom: 0 }}>
+            {CATS.map((x) => (
+              <button type="button" key={x.n} className={"chip " + (categoria === x.n ? "on" : "")} onClick={() => setCategoria(x.n)}>
+                {x.e} {x.n}
+              </button>
+            ))}
+          </div>
+        </div>
+        <label className="field"><span>Fecha</span>
+          <input type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} />
+        </label>
+        <label className="field"><span>Nota</span>
+          <input placeholder="Sin nota" value={nota} onChange={(e) => setNota(e.target.value)} />
+        </label>
+
+        <button className="btn" disabled={!n || n <= 0 || !fecha}>Guardar cambios</button>
+        {!confirmar ? (
+          <button type="button" className="btn danger" style={{ marginTop: 10 }} onClick={() => setConfirmar(true)}>Eliminar gasto</button>
+        ) : (
+          <button type="button" className="btn danger" style={{ marginTop: 10 }} onClick={() => onDelete(gasto.id)}>¿Seguro? Pulsa para eliminar</button>
+        )}
+        <button type="button" className="btn ghost" style={{ marginTop: 10 }} onClick={onClose}>Cancelar</button>
+      </form>
     </div>
   );
 }
 
 /* ---------- pestaña INICIO ---------- */
 
-function Inicio({ gastos, inversiones, irA }) {
+function Inicio({ gastos, inversiones, irA, abrir }) {
   const now = new Date();
   const key = now.toISOString().slice(0, 7);
   const prev = new Date(now.getFullYear(), now.getMonth() - 1, 1).toISOString().slice(0, 7);
@@ -196,12 +252,12 @@ function Inicio({ gastos, inversiones, irA }) {
         )}
       </div>
 
-      <h2>Últimos gastos</h2>
+      <h2>Últimos movimientos</h2>
       <div className="card">
         {gastos.length === 0 ? (
           <div className="empty">Nada por aquí todavía</div>
         ) : (
-          gastos.slice(0, 5).map((g) => <FilaGasto key={g.id} g={g} />)
+          gastos.slice(0, 5).map((g) => <FilaGasto key={g.id} g={g} onOpen={abrir} />)
         )}
       </div>
       {gastos.length > 5 && (
@@ -463,7 +519,7 @@ function Inversiones({ inversiones, setInversiones }) {
 
 /* ---------- pestaña GASTOS ---------- */
 
-function Gastos({ gastos, borrar }) {
+function Gastos({ gastos, abrir }) {
   const now = new Date();
   const [modo, setModo] = useState("mes");
   const [y, setY] = useState(now.getFullYear());
@@ -482,6 +538,14 @@ function Gastos({ gastos, borrar }) {
     return gastos.filter((g) => g.fecha.startsWith(k)).reduce((s, g) => s + g.importe, 0);
   });
   const max = Math.max(...mensual, 1);
+
+  const diasMes = new Date(y, m + 1, 0).getDate();
+  const diario = Array.from({ length: diasMes }, (_, i) => {
+    const k = `${prefijo}-${String(i + 1).padStart(2, "0")}`;
+    return gastos.filter((g) => g.fecha === k).reduce((s, g) => s + g.importe, 0);
+  });
+  const maxDia = Math.max(...diario, 1);
+  const hoyKey = hoy();
 
   const mover = (d) => {
     if (modo === "año") return setY(y + d);
@@ -515,17 +579,39 @@ function Gastos({ gastos, borrar }) {
         <span className="pill">{periodo.length} movimientos{modo === "año" && ` · media ${eur0(total / 12)}/mes`}</span>
       </div>
 
-      <h2>Evolución {y}</h2>
-      <div className="card">
-        <div className="bars">
-          {mensual.map((v, i) => (
-            <div key={i} className={"bar " + (modo === "mes" && i === m ? "cur" : "")}>
-              <i style={{ height: `${(v / max) * 100}%` }} />
-              <small>{MESES[i][0].toUpperCase()}</small>
+      {modo === "mes" ? (
+        <>
+          <h2>Evolución diaria</h2>
+          <div className="card">
+            <div className="bars dias">
+              {diario.map((v, i) => {
+                const d = i + 1;
+                const esHoy = `${prefijo}-${String(d).padStart(2, "0")}` === hoyKey;
+                return (
+                  <div key={d} className={"bar " + (esHoy ? "cur" : "")}>
+                    <i style={{ height: `${(v / maxDia) * 100}%` }} />
+                    <small style={{ visibility: d === 1 || d % 5 === 0 ? "visible" : "hidden" }}>{d}</small>
+                  </div>
+                );
+              })}
             </div>
-          ))}
-        </div>
-      </div>
+          </div>
+        </>
+      ) : (
+        <>
+          <h2>Evolución {y}</h2>
+          <div className="card">
+            <div className="bars">
+              {mensual.map((v, i) => (
+                <div key={i} className="bar">
+                  <i style={{ height: `${(v / max) * 100}%` }} />
+                  <small>{MESES[i][0].toUpperCase()}</small>
+                </div>
+              ))}
+            </div>
+          </div>
+        </>
+      )}
 
       {porCat.length > 0 && (
         <>
@@ -553,7 +639,7 @@ function Gastos({ gastos, borrar }) {
         <div key={f}>
           <div className="dia">{fechaLarga(f)}</div>
           <div className="card" style={{ padding: "4px 16px" }}>
-            {grupos[f].map((g) => <FilaGasto key={g.id} g={g} onDel={borrar} />)}
+            {grupos[f].map((g) => <FilaGasto key={g.id} g={g} onOpen={abrir} />)}
           </div>
         </div>
       ))}
@@ -565,14 +651,26 @@ function Gastos({ gastos, borrar }) {
 
 export default function App() {
   const [tab, setTab] = useState("inicio");
-  const [gastos, setGastos] = useLocal("gastos", []);
+  const [gastosRaw, setGastos] = useLocal("gastos", []);
   const [inversiones, setInversiones] = useLocal("inversiones", []);
+  const [abierto, setAbierto] = useState(null);
+
+  // categorías antiguas que ya no existen pasan a "Varios"
+  const gastos = useMemo(() => gastosRaw.map((g) => ({ ...g, categoria: catValida(g.categoria) })), [gastosRaw]);
+  const ordenar = (l) => [...l].sort((a, b) => b.fecha.localeCompare(a.fecha));
 
   const anadirGastos = (nuevos) => {
     const conId = nuevos.map((g, i) => ({ ...g, id: Date.now() + i }));
-    setGastos([...conId, ...gastos].sort((a, b) => b.fecha.localeCompare(a.fecha)));
+    setGastos(ordenar([...conId, ...gastos]));
   };
-  const borrar = (id) => setGastos(gastos.filter((g) => g.id !== id));
+  const guardarGasto = (g) => {
+    setGastos(ordenar(gastos.map((x) => (x.id === g.id ? g : x))));
+    setAbierto(null);
+  };
+  const borrarGasto = (id) => {
+    setGastos(gastos.filter((g) => g.id !== id));
+    setAbierto(null);
+  };
 
   const tabs = [
     { id: "inicio", n: "Inicio", i: I.home },
@@ -583,10 +681,14 @@ export default function App() {
 
   return (
     <div className="app">
-      {tab === "inicio" && <Inicio gastos={gastos} inversiones={inversiones} irA={setTab} />}
+      {tab === "inicio" && <Inicio gastos={gastos} inversiones={inversiones} irA={setTab} abrir={setAbierto} />}
       {tab === "anadir" && <Anadir anadirGastos={anadirGastos} irA={setTab} />}
       {tab === "inversiones" && <Inversiones inversiones={inversiones} setInversiones={setInversiones} />}
-      {tab === "gastos" && <Gastos gastos={gastos} borrar={borrar} />}
+      {tab === "gastos" && <Gastos gastos={gastos} abrir={setAbierto} />}
+
+      {abierto && (
+        <DetalleGasto gasto={abierto} onClose={() => setAbierto(null)} onSave={guardarGasto} onDelete={borrarGasto} />
+      )}
 
       <div className="tabbar">
         <nav>

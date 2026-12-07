@@ -184,3 +184,20 @@ input[type="date"] { min-height: 49px; }
 .tabbar button svg { width: 24px; height: 24px; }
 .tabbar button.on { color: #fff; background: rgba(124, 92, 255, 0.28); }
 .tabbar button.on svg { color: var(--accent2); }
+/* ---- fecha en iOS, filas clicables, ventana de detalle, barras diarias ---- */
+.field { min-width: 0; }
+input[type="date"] {
+  -webkit-appearance: none; appearance: none; display: block; width: 100%;
+  min-width: 0; max-width: 100%; text-align: left; line-height: 1.2;
+}
+input[type="date"]::-webkit-date-and-time-value { text-align: left; margin: 0; min-height: 1.2em; }
+input[type="date"]::-webkit-calendar-picker-indicator { opacity: 0.6; }
+.row.click { cursor: pointer; }
+.row.click:active { opacity: 0.6; }
+.sheet { max-height: 92vh; overflow-y: auto; }
+.sheet-head { display: flex; align-items: center; gap: 14px; margin-bottom: 18px; }
+.btn.danger { background: rgba(255, 107, 129, 0.14); color: var(--bad); }
+.bars.dias { gap: 2px; }
+.bars.dias .bar { gap: 4px; }
+.bars.dias .bar i { max-width: 12px; border-radius: 4px 4px 2px 2px; }
+.bars.dias .bar small { font-size: 9px; height: 11px; }
