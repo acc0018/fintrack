@@ -201,3 +201,11 @@ input[type="date"]::-webkit-calendar-picker-indicator { opacity: 0.6; }
 .bars.dias .bar { gap: 4px; }
 .bars.dias .bar i { max-width: 12px; border-radius: 4px 4px 2px 2px; }
 .bars.dias .bar small { font-size: 9px; height: 11px; }
+
+/* ---- evolución diaria: que nada se salga del recuadro ---- */
+.bars { overflow: hidden; }
+.bars .bar { min-width: 0; flex: 1 1 0; }
+.bars.dias .bar small {
+  width: 0; overflow: visible; display: flex; justify-content: center;
+  white-space: nowrap; font-size: 9px; height: 11px;
+}
