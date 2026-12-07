@@ -209,3 +209,13 @@ input[type="date"]::-webkit-calendar-picker-indicator { opacity: 0.6; }
   width: 0; overflow: visible; display: flex; justify-content: center;
   white-space: nowrap; font-size: 9px; height: 11px;
 }
+
+/* leyenda con importes */
+.legend { min-width: 0; }
+.legend .e { font-weight: 650; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.legend .p { min-width: 30px; text-align: right; }
+.legend .n { font-size: 13px; }
+
+.legend > div { padding: 5px 0; }
+.legend .n { display: flex; flex-direction: column; overflow: visible; text-overflow: clip; line-height: 1.25; }
+.legend .n small { color: var(--muted); font-size: 11.5px; }

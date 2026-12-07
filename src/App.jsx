@@ -23,6 +23,8 @@ const eur0 = (n) =>
 const hoy = () => new Date().toISOString().slice(0, 10);
 const fechaLarga = (f) =>
   new Date(f + "T00:00:00").toLocaleDateString("es-ES", { weekday: "long", day: "numeric", month: "long" });
+const fechaCorta = (f) =>
+  new Date(f + "T00:00:00").toLocaleDateString("es-ES", { day: "numeric", month: "short" }).replace(".", "");
 const nombreMes = (y, m) =>
   new Date(y, m, 1).toLocaleDateString("es-ES", { month: "long", year: "numeric" });
 
@@ -116,14 +118,14 @@ function Donut({ datos, total }) {
   );
 }
 
-function FilaGasto({ g, onOpen }) {
+function FilaGasto({ g, onOpen, conFecha }) {
   const c = catOf(g.categoria);
   return (
     <div className="row click" role="button" onClick={() => onOpen && onOpen(g)}>
       <div className="ico" style={{ background: c.c + "26" }}>{c.e}</div>
       <div className="mid">
         <div className="t">{g.nota || g.categoria}</div>
-        <div className="s">{g.categoria}</div>
+        <div className="s">{g.categoria}{conFecha && ` · ${fechaCorta(g.fecha)}`}</div>
       </div>
       <div className="amt">−{eur(g.importe)}</div>
     </div>
@@ -243,8 +245,11 @@ function Inicio({ gastos, inversiones, irA, abrir }) {
               {porCat.slice(0, 5).map((d) => (
                 <div key={d.n}>
                   <span className="dot" style={{ background: catOf(d.n).c }} />
-                  <span className="n">{d.n}</span>
-                  <span className="p">{((d.total / total) * 100).toFixed(0)}%</span>
+                  <span className="n">
+                    {d.n}
+                    <small>{((d.total / total) * 100).toFixed(0)}%</small>
+                  </span>
+                  <span className="e">{eur(d.total)}</span>
                 </div>
               ))}
             </div>
@@ -257,7 +262,7 @@ function Inicio({ gastos, inversiones, irA, abrir }) {
         {gastos.length === 0 ? (
           <div className="empty">Nada por aquí todavía</div>
         ) : (
-          gastos.slice(0, 5).map((g) => <FilaGasto key={g.id} g={g} onOpen={abrir} />)
+          gastos.slice(0, 5).map((g) => <FilaGasto key={g.id} g={g} onOpen={abrir} conFecha />)
         )}
       </div>
       {gastos.length > 5 && (
@@ -328,7 +333,7 @@ function Anadir({ anadirGastos, irA }) {
 
       <div className="seg">
         <button className={modo === "manual" ? "on" : ""} onClick={() => setModo("manual")}>✍️ Manual</button>
-        <button className={modo === "extracto" ? "on" : ""} onClick={() => setModo("extracto")}>📸 Extracto</button>
+        <button className={modo === "extracto" ? "on" : ""} onClick={() => setModo("extracto")}>📄 Extracto</button>
       </div>
 
       {modo === "manual" && (
