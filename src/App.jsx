@@ -152,7 +152,7 @@ function Inicio({ gastos, inversiones, irA }) {
 
   return (
     <div className="screen">
-      <h1>Hola 👋</h1>
+      <h1>Bienvenido de vuelta jefe 👋</h1>
       <p className="sub">Tu situación a un vistazo</p>
 
       <div className="hero">
