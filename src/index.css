@@ -253,3 +253,14 @@ input[type="date"]::-webkit-calendar-picker-indicator { opacity: 0.6; }
 .big-num { font-size: 40px; font-weight: 700; letter-spacing: -1px; margin: 14px 0 18px; font-variant-numeric: tabular-nums; }
 .check { display: flex; align-items: center; gap: 10px; font-size: 14px; }
 .check input { width: 22px; height: 22px; padding: 0; accent-color: var(--accent); flex: none; }
+
+/* ---- navegación entre dudas ---- */
+.rev-nav { display: flex; align-items: center; justify-content: space-between; }
+.rev-nav > div { text-align: center; }
+.rev-nav b { font-size: 22px; display: block; letter-spacing: -0.5px; }
+.rev-nav small { color: var(--muted); font-size: 12.5px; }
+.rev-nav button {
+  width: 46px; height: 46px; border-radius: 14px; border: 0; background: var(--card2); color: var(--text);
+  font-size: 22px; cursor: pointer;
+}
+.rev-nav button:disabled { opacity: 0.3; }

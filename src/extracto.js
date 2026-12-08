@@ -114,7 +114,10 @@ export function clasificarFila(f, reglas = {}) {
     if (r.tipo === tipo) {
       return {
         accion: "auto", id,
-        mov: { id: "tr-" + id, fecha, importe: Math.abs(neto), tipo, categoria: r.categoria, nota: bonito(nombre), comercio: clave },
+        mov: {
+          id: "tr-" + id, fecha, importe: Math.abs(neto), tipo, categoria: r.categoria, nota: bonito(nombre), comercio: clave,
+          ...(tipo === "ingreso" && r.categoria === "Bizum" ? { compensa: "Ocio" } : {}),
+        },
       };
     }
   }
