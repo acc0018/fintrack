@@ -9,8 +9,17 @@ const CATS = [
   { n: "Ropa", e: "👕", c: "#ffb347" },
   { n: "Varios", e: "✨", c: "#8d93b8" },
 ];
-const catOf = (n) => CATS.find((c) => c.n === n) || CATS[CATS.length - 1];
-const catValida = (n) => (CATS.some((c) => c.n === n) ? n : "Varios");
+const INGRESO_CATS = [
+  { n: "Nómina", e: "💼", c: "#3ddc97" },
+  { n: "Otros ingresos", e: "💰", c: "#38d6c4" },
+];
+const catOf = (n) => [...CATS, ...INGRESO_CATS].find((c) => c.n === n) || CATS[CATS.length - 1];
+const catValida = (n, tipo) => {
+  const l = tipo === "ingreso" ? INGRESO_CATS : CATS;
+  return l.some((c) => c.n === n) ? n : l[l.length - 1].n;
+};
+const esIngreso = (m) => m.tipo === "ingreso";
+const PIN = "0000";
 
 const TIPOS_INV = ["Fondo indexado", "ETF", "Acciones", "Cripto", "Otro"];
 const MESES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
@@ -68,6 +77,16 @@ async function leerExtracto(/* file */) {
 
 /* ---------- iconos ---------- */
 const I = {
+  eye: (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z" /><circle cx="12" cy="12" r="3" />
+    </svg>
+  ),
+  eyeOff: (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z" /><circle cx="12" cy="12" r="3" /><path d="M3 3l18 18" />
+    </svg>
+  ),
   home: (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
       <path d="M3 11l9-8 9 8" /><path d="M5 10v10h14V10" />
@@ -127,7 +146,7 @@ function FilaGasto({ g, onOpen, conFecha }) {
         <div className="t">{g.nota || g.categoria}</div>
         <div className="s">{g.categoria}{conFecha && ` · ${fechaCorta(g.fecha)}`}</div>
       </div>
-      <div className="amt">−{eur(g.importe)}</div>
+      <div className={"amt " + (esIngreso(g) ? "pos" : "")}>{esIngreso(g) ? "+" : "−"}{eur(g.importe)}</div>
     </div>
   );
 }
@@ -136,7 +155,8 @@ function FilaGasto({ g, onOpen, conFecha }) {
 
 function DetalleGasto({ gasto, onClose, onSave, onDelete }) {
   const [importe, setImporte] = useState(String(gasto.importe).replace(".", ","));
-  const [categoria, setCategoria] = useState(catValida(gasto.categoria));
+  const lista = esIngreso(gasto) ? INGRESO_CATS : CATS;
+  const [categoria, setCategoria] = useState(catValida(gasto.categoria, gasto.tipo));
   const [fecha, setFecha] = useState(gasto.fecha);
   const [nota, setNota] = useState(gasto.nota || "");
   const [confirmar, setConfirmar] = useState(false);
@@ -155,7 +175,7 @@ function DetalleGasto({ gasto, onClose, onSave, onDelete }) {
         <div className="sheet-head">
           <div className="ico" style={{ background: c.c + "26", width: 52, height: 52, fontSize: 26 }}>{c.e}</div>
           <div>
-            <h3 style={{ margin: 0 }}>Detalle del gasto</h3>
+            <h3 style={{ margin: 0 }}>{esIngreso(gasto) ? "Detalle del ingreso" : "Detalle del gasto"}</h3>
             <div className="s" style={{ color: "var(--muted)", fontSize: 13, marginTop: 2 }}>{fechaLarga(fecha)}</div>
           </div>
         </div>
@@ -165,7 +185,7 @@ function DetalleGasto({ gasto, onClose, onSave, onDelete }) {
         </label>
         <div className="field"><span>Categoría</span>
           <div className="chips" style={{ marginBottom: 0 }}>
-            {CATS.map((x) => (
+            {lista.map((x) => (
               <button type="button" key={x.n} className={"chip " + (categoria === x.n ? "on" : "")} onClick={() => setCategoria(x.n)}>
                 {x.e} {x.n}
               </button>
@@ -181,7 +201,7 @@ function DetalleGasto({ gasto, onClose, onSave, onDelete }) {
 
         <button className="btn" disabled={!n || n <= 0 || !fecha}>Guardar cambios</button>
         {!confirmar ? (
-          <button type="button" className="btn danger" style={{ marginTop: 10 }} onClick={() => setConfirmar(true)}>Eliminar gasto</button>
+          <button type="button" className="btn danger" style={{ marginTop: 10 }} onClick={() => setConfirmar(true)}>Eliminar movimiento</button>
         ) : (
           <button type="button" className="btn danger" style={{ marginTop: 10 }} onClick={() => onDelete(gasto.id)}>¿Seguro? Pulsa para eliminar</button>
         )}
@@ -193,7 +213,8 @@ function DetalleGasto({ gasto, onClose, onSave, onDelete }) {
 
 /* ---------- pestaña INICIO ---------- */
 
-function Inicio({ gastos, inversiones, irA, abrir }) {
+function Inicio({ movs, inversiones, irA, abrir, patrimonio, visible, onOjo, onCartera }) {
+  const gastos = movs.filter((m) => !esIngreso(m));
   const now = new Date();
   const key = now.toISOString().slice(0, 7);
   const prev = new Date(now.getFullYear(), now.getMonth() - 1, 1).toISOString().slice(0, 7);
@@ -224,9 +245,12 @@ function Inicio({ gastos, inversiones, irA, abrir }) {
       </div>
 
       <div className="grid2">
-        <div className="card stat">
+        <div className="card stat cartera" role="button" onClick={onCartera}>
           <div className="k">Cartera</div>
-          <div className="v">{eur0(valor)}</div>
+          <button className="eye" onClick={(e) => { e.stopPropagation(); onOjo(); }} aria-label={visible ? "Ocultar dinero" : "Mostrar dinero"}>
+            {visible ? I.eye : I.eyeOff}
+          </button>
+          <div className="v">{visible ? eur(patrimonio) : "****** €"}</div>
         </div>
         <div className="card stat">
           <div className="k">Rentabilidad</div>
@@ -259,13 +283,13 @@ function Inicio({ gastos, inversiones, irA, abrir }) {
 
       <h2>Últimos movimientos</h2>
       <div className="card">
-        {gastos.length === 0 ? (
+        {movs.length === 0 ? (
           <div className="empty">Nada por aquí todavía</div>
         ) : (
-          gastos.slice(0, 5).map((g) => <FilaGasto key={g.id} g={g} onOpen={abrir} conFecha />)
+          movs.slice(0, 5).map((g) => <FilaGasto key={g.id} g={g} onOpen={abrir} conFecha />)
         )}
       </div>
-      {gastos.length > 5 && (
+      {movs.length > 5 && (
         <button className="btn ghost" style={{ marginTop: 12 }} onClick={() => irA("gastos")}>Ver todos</button>
       )}
     </div>
@@ -278,6 +302,12 @@ function Anadir({ anadirGastos, irA }) {
   const [modo, setModo] = useState("manual");
   const [importe, setImporte] = useState("");
   const [categoria, setCategoria] = useState(CATS[0].n);
+  const [tipo, setTipo] = useState("gasto");
+  const listaCats = tipo === "ingreso" ? INGRESO_CATS : CATS;
+  const cambiarTipo = (t) => {
+    setTipo(t);
+    setCategoria(t === "ingreso" ? INGRESO_CATS[0].n : CATS[0].n);
+  };
   const [fecha, setFecha] = useState(hoy());
   const [nota, setNota] = useState("");
   const [ok, setOk] = useState(false);
@@ -291,7 +321,7 @@ function Anadir({ anadirGastos, irA }) {
     e.preventDefault();
     const n = parseFloat(String(importe).replace(",", "."));
     if (!n || n <= 0) return;
-    anadirGastos([{ fecha, importe: n, categoria, nota: nota.trim() }]);
+    anadirGastos([{ fecha, importe: n, categoria, nota: nota.trim(), tipo }]);
     setImporte(""); setNota(""); setOk(true);
     setTimeout(() => setOk(false), 1800);
   }
@@ -320,7 +350,7 @@ function Anadir({ anadirGastos, irA }) {
   function confirmar() {
     const elegidos = detectados
       .filter((d) => d.sel)
-      .map((d) => ({ fecha: d.fecha, importe: parseFloat(d.importe) || 0, categoria: d.categoria, nota: d.nota }));
+      .map((d) => ({ fecha: d.fecha, importe: parseFloat(d.importe) || 0, categoria: d.categoria, nota: d.nota, tipo: d.tipo || "gasto" }));
     anadirGastos(elegidos);
     setDetectados(null); setArchivo(null); setUrl(null);
     irA("gastos");
@@ -328,7 +358,7 @@ function Anadir({ anadirGastos, irA }) {
 
   return (
     <div className="screen">
-      <h1>Añadir gasto</h1>
+      <h1>Añadir movimiento</h1>
       <p className="sub">Manualmente o desde un extracto del banco</p>
 
       <div className="seg">
@@ -339,12 +369,16 @@ function Anadir({ anadirGastos, irA }) {
       {modo === "manual" && (
         <form onSubmit={guardarManual}>
           <div className="card">
+            <div className="seg" style={{ marginBottom: 6 }}>
+              <button type="button" className={tipo === "gasto" ? "on" : ""} onClick={() => cambiarTipo("gasto")}>Gasto</button>
+              <button type="button" className={tipo === "ingreso" ? "on" : ""} onClick={() => cambiarTipo("ingreso")}>Ingreso</button>
+            </div>
             <input
               className="amount-input" inputMode="decimal" placeholder="0,00 €"
               value={importe} onChange={(e) => setImporte(e.target.value)}
             />
             <div className="chips" style={{ marginBottom: 6 }}>
-              {CATS.map((c) => (
+              {listaCats.map((c) => (
                 <button type="button" key={c.n} className={"chip " + (categoria === c.n ? "on" : "")} onClick={() => setCategoria(c.n)}>
                   {c.e} {c.n}
                 </button>
@@ -362,7 +396,7 @@ function Anadir({ anadirGastos, irA }) {
             </label>
           </div>
           <button className="btn" style={{ marginTop: 16 }} disabled={!importe}>
-            {ok ? "✓ Guardado" : "Guardar gasto"}
+            {ok ? "✓ Guardado" : tipo === "ingreso" ? "Guardar ingreso" : "Guardar gasto"}
           </button>
         </form>
       )}
@@ -524,7 +558,8 @@ function Inversiones({ inversiones, setInversiones }) {
 
 /* ---------- pestaña GASTOS ---------- */
 
-function Gastos({ gastos, abrir }) {
+function Gastos({ movs, abrir }) {
+  const gastos = movs.filter((m) => !esIngreso(m));
   const now = new Date();
   const [modo, setModo] = useState("mes");
   const [y, setY] = useState(now.getFullYear());
@@ -536,7 +571,12 @@ function Gastos({ gastos, abrir }) {
   const total = periodo.reduce((s, g) => s + g.importe, 0);
   const porCat = sumPorCategoria(periodo);
 
-  const lista = filtro === "Todas" ? periodo : periodo.filter((g) => g.categoria === filtro);
+  const periodoMovs = movs.filter((g) => g.fecha.startsWith(prefijo));
+  const ingresosPeriodo = periodoMovs.filter(esIngreso).reduce((s, g) => s + g.importe, 0);
+  const lista =
+    filtro === "Todas" ? periodoMovs
+    : filtro === "Ingresos" ? periodoMovs.filter(esIngreso)
+    : periodoMovs.filter((g) => !esIngreso(g) && g.categoria === filtro);
 
   const mensual = MESES.map((_, i) => {
     const k = `${y}-${String(i + 1).padStart(2, "0")}`;
@@ -581,7 +621,7 @@ function Gastos({ gastos, abrir }) {
       <div className="hero">
         <div className="label">Total {modo === "mes" ? "del mes" : "del año"}</div>
         <div className="big">{eur(total)}</div>
-        <span className="pill">{periodo.length} movimientos{modo === "año" && ` · media ${eur0(total / 12)}/mes`}</span>
+        <span className="pill">{periodo.length} gastos{modo === "año" && ` · media ${eur0(total / 12)}/mes`}{ingresosPeriodo > 0 && ` · +${eur0(ingresosPeriodo)} ingresos`}</span>
       </div>
 
       {modo === "mes" ? (
@@ -634,12 +674,12 @@ function Gastos({ gastos, abrir }) {
 
       <h2>Movimientos</h2>
       <div className="scroll-x">
-        {["Todas", ...CATS.map((c) => c.n)].map((c) => (
+        {["Todas", ...CATS.map((c) => c.n), "Ingresos"].map((c) => (
           <button key={c} className={"chip " + (filtro === c ? "on" : "")} onClick={() => setFiltro(c)}>{c}</button>
         ))}
       </div>
 
-      {fechas.length === 0 && <div className="empty">No hay gastos en este periodo</div>}
+      {fechas.length === 0 && <div className="empty">No hay movimientos en este periodo</div>}
       {fechas.map((f) => (
         <div key={f}>
           <div className="dia">{fechaLarga(f)}</div>
@@ -652,30 +692,134 @@ function Gastos({ gastos, abrir }) {
   );
 }
 
+/* ---------- código de privacidad y ventana de cartera ---------- */
+
+function PinSheet({ onOk, onClose }) {
+  const [d, setD] = useState("");
+  const [err, setErr] = useState(false);
+
+  function tecla(k) {
+    if (err) return;
+    if (k === "←") return setD(d.slice(0, -1));
+    if (d.length >= 4) return;
+    const n = d + k;
+    setD(n);
+    if (n.length === 4) {
+      if (n === PIN) onOk();
+      else {
+        setErr(true);
+        setTimeout(() => { setErr(false); setD(""); }, 550);
+      }
+    }
+  }
+
+  return (
+    <div className="sheet-bg" onClick={onClose}>
+      <div className="sheet" onClick={(e) => e.stopPropagation()}>
+        <h3 style={{ textAlign: "center", marginBottom: 4 }}>Introduce el código</h3>
+        <p className="sub" style={{ textAlign: "center" }}>Para ver tu dinero</p>
+        <div className={"pin-dots " + (err ? "err" : "")}>
+          {[0, 1, 2, 3].map((i) => <i key={i} className={i < d.length ? "on" : ""} />)}
+        </div>
+        <div className="keypad">
+          {["1", "2", "3", "4", "5", "6", "7", "8", "9", "", "0", "←"].map((k, i) =>
+            k === "" ? <span key={i} /> : <button key={i} type="button" onClick={() => tecla(k)}>{k}</button>
+          )}
+        </div>
+        <button type="button" className="btn ghost" style={{ marginTop: 16 }} onClick={onClose}>Cancelar</button>
+      </div>
+    </div>
+  );
+}
+
+function CarteraSheet({ patrimonio, efectivo, invValor, base, ingresos, gastos, onSaveBase, onClose }) {
+  const [b, setB] = useState(String(base).replace(".", ","));
+  const nb = parseFloat(String(b).replace(",", "."));
+  const cambiado = !isNaN(nb) && nb !== base;
+  return (
+    <div className="sheet-bg" onClick={onClose}>
+      <div className="sheet" onClick={(e) => e.stopPropagation()}>
+        <h3>Mi cartera</h3>
+        <div className="hero">
+          <div className="label">Dinero total</div>
+          <div className="big">{eur(patrimonio)}</div>
+        </div>
+
+        <div className="card" style={{ marginTop: 12 }}>
+          <div className="kv"><span>💶 Efectivo</span><b>{eur(efectivo)}</b></div>
+          <div className="kv"><span>📈 Inversiones</span><b>{eur(invValor)}</b></div>
+        </div>
+
+        <h2 style={{ fontSize: 15, margin: "20px 0 8px" }}>Cómo se calcula el efectivo</h2>
+        <div className="card">
+          <label className="field" style={{ marginBottom: 12 }}>
+            <span>Saldo inicial (editable)</span>
+            <input inputMode="decimal" value={b} onChange={(e) => setB(e.target.value)} />
+          </label>
+          <div className="kv"><span>+ Ingresos registrados</span><b className="pos">{eur(ingresos)}</b></div>
+          <div className="kv"><span>− Gastos registrados</span><b className="neg">{eur(gastos)}</b></div>
+        </div>
+
+        <button className="btn" style={{ marginTop: 14 }} disabled={!cambiado} onClick={() => onSaveBase(nb)}>Guardar saldo inicial</button>
+        <button className="btn ghost" style={{ marginTop: 10 }} onClick={onClose}>Cerrar</button>
+      </div>
+    </div>
+  );
+}
+
 /* ---------- App ---------- */
 
 export default function App() {
   const [tab, setTab] = useState("inicio");
-  const [gastosRaw, setGastos] = useLocal("gastos", []);
+  const [movsRaw, setMovsRaw] = useLocal("gastos", []);
   const [inversiones, setInversiones] = useLocal("inversiones", []);
+  const [efectivoBase, setEfectivoBase] = useLocal("efectivoBase", 0);
   const [abierto, setAbierto] = useState(null);
 
-  // categorías antiguas que ya no existen pasan a "Varios"
-  const gastos = useMemo(() => gastosRaw.map((g) => ({ ...g, categoria: catValida(g.categoria) })), [gastosRaw]);
+  const [visible, setVisible] = useState(false);
+  const [pinCb, setPinCb] = useState(null);
+  const [carteraAbierta, setCarteraAbierta] = useState(false);
+
+  // el dinero vuelve a ocultarse al salir de la app
+  useEffect(() => {
+    const f = () => { if (document.hidden) { setVisible(false); setCarteraAbierta(false); } };
+    document.addEventListener("visibilitychange", f);
+    return () => document.removeEventListener("visibilitychange", f);
+  }, []);
+
+  // categorías antiguas o inexistentes pasan a la última de su tipo
+  const movs = useMemo(
+    () => movsRaw.map((g) => {
+      const tipo = g.tipo === "ingreso" ? "ingreso" : "gasto";
+      return { ...g, tipo, categoria: catValida(g.categoria, tipo) };
+    }),
+    [movsRaw]
+  );
   const ordenar = (l) => [...l].sort((a, b) => b.fecha.localeCompare(a.fecha));
 
   const anadirGastos = (nuevos) => {
     const conId = nuevos.map((g, i) => ({ ...g, id: Date.now() + i }));
-    setGastos(ordenar([...conId, ...gastos]));
+    setMovsRaw(ordenar([...conId, ...movs]));
   };
   const guardarGasto = (g) => {
-    setGastos(ordenar(gastos.map((x) => (x.id === g.id ? g : x))));
+    setMovsRaw(ordenar(movs.map((x) => (x.id === g.id ? g : x))));
     setAbierto(null);
   };
   const borrarGasto = (id) => {
-    setGastos(gastos.filter((g) => g.id !== id));
+    setMovsRaw(movs.filter((g) => g.id !== id));
     setAbierto(null);
   };
+
+  const totalIngresos = movs.filter(esIngreso).reduce((s, g) => s + g.importe, 0);
+  const totalGastos = movs.filter((g) => !esIngreso(g)).reduce((s, g) => s + g.importe, 0);
+  const efectivo = efectivoBase + totalIngresos - totalGastos;
+  const invValor = inversiones.reduce((s, i) => s + i.valor, 0);
+  const patrimonio = efectivo + invValor;
+
+  const pedirPin = (despues) => setPinCb(() => despues);
+  const onOjo = () => (visible ? setVisible(false) : pedirPin(() => setVisible(true)));
+  const onCartera = () =>
+    visible ? setCarteraAbierta(true) : pedirPin(() => { setVisible(true); setCarteraAbierta(true); });
 
   const tabs = [
     { id: "inicio", n: "Inicio", i: I.home },
@@ -686,13 +830,33 @@ export default function App() {
 
   return (
     <div className="app">
-      {tab === "inicio" && <Inicio gastos={gastos} inversiones={inversiones} irA={setTab} abrir={setAbierto} />}
+      {tab === "inicio" && (
+        <Inicio
+          movs={movs} inversiones={inversiones} irA={setTab} abrir={setAbierto}
+          patrimonio={patrimonio} visible={visible} onOjo={onOjo} onCartera={onCartera}
+        />
+      )}
       {tab === "anadir" && <Anadir anadirGastos={anadirGastos} irA={setTab} />}
       {tab === "inversiones" && <Inversiones inversiones={inversiones} setInversiones={setInversiones} />}
-      {tab === "gastos" && <Gastos gastos={gastos} abrir={setAbierto} />}
+      {tab === "gastos" && <Gastos movs={movs} abrir={setAbierto} />}
 
       {abierto && (
         <DetalleGasto gasto={abierto} onClose={() => setAbierto(null)} onSave={guardarGasto} onDelete={borrarGasto} />
+      )}
+
+      {pinCb && (
+        <PinSheet
+          onClose={() => setPinCb(null)}
+          onOk={() => { const f = pinCb; setPinCb(null); f(); }}
+        />
+      )}
+
+      {carteraAbierta && visible && (
+        <CarteraSheet
+          patrimonio={patrimonio} efectivo={efectivo} invValor={invValor}
+          base={efectivoBase} ingresos={totalIngresos} gastos={totalGastos}
+          onSaveBase={(v) => setEfectivoBase(v)} onClose={() => setCarteraAbierta(false)}
+        />
       )}
 
       <div className="tabbar">
