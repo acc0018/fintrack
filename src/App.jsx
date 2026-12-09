@@ -139,10 +139,11 @@ function Donut({ datos, total }) {
   );
 }
 
-function FilaGasto({ g, onOpen, conFecha }) {
+function FilaGasto({ g, onOpen, conFecha, sel }) {
   const c = catOf(g.categoria);
   return (
-    <div className="row click" role="button" onClick={() => onOpen && onOpen(g)}>
+    <div className={"row click " + (sel ? "selec" : "")} role="button" onClick={() => onOpen && onOpen(g)}>
+      {sel !== undefined && <div className={"cbox " + (sel ? "on" : "")}>{sel ? "✓" : ""}</div>}
       <div className="ico" style={{ background: c.c + "26" }}>{c.e}</div>
       <div className="mid">
         <div className="t">{g.nota || g.categoria}</div>
@@ -505,13 +506,14 @@ function Inversiones({ inversiones, setInversiones, onAnadir, onBorrar }) {
 
 /* ---------- pestaña GASTOS ---------- */
 
-function Gastos({ movs, abrir, onReset }) {
+function Gastos({ movs, abrir, onReset, onBorrar }) {
   const gastos = paraAnalitica(movs);
   const now = new Date();
   const [modo, setModo] = useState("mes");
   const [y, setY] = useState(now.getFullYear());
   const [m, setM] = useState(now.getMonth());
   const [filtro, setFiltro] = useState("Todas");
+  const [seleccion, setSeleccion] = useState(null); // null = modo normal; Set de ids = modo selección
 
   const prefijo = modo === "mes" ? `${y}-${String(m + 1).padStart(2, "0")}` : `${y}`;
   const periodo = useMemo(() => gastos.filter((g) => g.fecha.startsWith(prefijo)), [gastos, prefijo]);
@@ -634,31 +636,91 @@ function Gastos({ movs, abrir, onReset }) {
         <div key={f}>
           <div className="dia">{fechaLarga(f)}</div>
           <div className="card" style={{ padding: "4px 16px" }}>
-            {grupos[f].map((g) => <FilaGasto key={g.id} g={g} onOpen={abrir} />)}
+            {grupos[f].map((g) =>
+              seleccion && !g.inversionId ? (
+                <FilaGasto key={g.id} g={g} sel={seleccion.has(g.id)} onOpen={() => {
+                  const n = new Set(seleccion); n.has(g.id) ? n.delete(g.id) : n.add(g.id); setSeleccion(n);
+                }} />
+              ) : (
+                <FilaGasto key={g.id} g={g} onOpen={seleccion ? undefined : abrir} />
+              )
+            )}
           </div>
         </div>
       ))}
 
-      <ZonaDatos n={movs.filter((m) => !m.inversionId).length} onReset={onReset} />
+      {!seleccion && (
+        <ZonaDatos
+          etiquetaPeriodo={modo === "mes" ? nombreMes(y, m) : String(y)} modo={modo}
+          nPeriodo={periodoMovs.filter((g) => !g.inversionId).length}
+          nTotal={movs.filter((g) => !g.inversionId).length}
+          onSeleccionar={() => setSeleccion(new Set())}
+          onBorrarPeriodo={() => onBorrar(periodoMovs.filter((g) => !g.inversionId).map((g) => g.id))}
+          onReset={onReset}
+        />
+      )}
+
+      {seleccion && (
+        <div className="selbar">
+          <span>{seleccion.size} seleccionados</span>
+          <button className="btn ghost" onClick={() => setSeleccion(null)}>Cancelar</button>
+          <BorrarSel n={seleccion.size} onBorrar={() => { onBorrar([...seleccion]); setSeleccion(null); }} />
+        </div>
+      )}
     </div>
   );
 }
 
-function ZonaDatos({ n, onReset }) {
-  const [confirmar, setConfirmar] = useState(false);
+function BorrarSel({ n, onBorrar }) {
+  const [seguro, setSeguro] = useState(false);
+  useEffect(() => setSeguro(false), [n]);
+  return (
+    <button className="btn danger" disabled={n === 0} onClick={() => (seguro ? onBorrar() : setSeguro(true))}>
+      {seguro ? "¿Seguro? Borrar" : "Borrar"}
+    </button>
+  );
+}
+
+function ZonaDatos({ etiquetaPeriodo, modo, nPeriodo, nTotal, onSeleccionar, onBorrarPeriodo, onReset }) {
+  const [abierta, setAbierta] = useState(false);
+  const [paso, setPaso] = useState(null); // "periodo" | "todo": pide confirmación
+  const cerrar = () => { setAbierta(false); setPaso(null); };
+  const aviso = "Las aportaciones a inversiones no se borran aquí: se quitan al borrar la inversión.";
   return (
     <div style={{ marginTop: 32 }}>
       <div className="dia">Datos</div>
-      {!confirmar ? (
-        <button className="btn danger" style={{ marginTop: 8 }} onClick={() => setConfirmar(true)}>🗑 Borrar todos los movimientos</button>
-      ) : (
-        <div className="card" style={{ marginTop: 8 }}>
-          <b>¿Borrar {n} movimientos?</b>
-          <p className="sub" style={{ margin: "6px 0 14px", fontSize: 13 }}>
-            Se borra también el historial de extractos importados y el borrador en curso. Se mantienen tus inversiones (con su aportación), el saldo inicial y lo que la app ha aprendido de tus comercios.
-          </p>
-          <button className="btn danger" onClick={() => { onReset(); setConfirmar(false); }}>Sí, borrar todo</button>
-          <button className="btn ghost" style={{ marginTop: 10 }} onClick={() => setConfirmar(false)}>Cancelar</button>
+      <button className="btn danger" style={{ marginTop: 8 }} onClick={() => setAbierta(true)}>🗑 Borrar movimientos</button>
+
+      {abierta && (
+        <div className="sheet-bg" onClick={cerrar}>
+          <div className="sheet" onClick={(e) => e.stopPropagation()}>
+            {!paso ? (
+              <>
+                <h3 style={{ margin: "0 0 12px" }}>Borrar movimientos</h3>
+                <button className="btn ghost" onClick={() => { cerrar(); onSeleccionar(); }}>☑️ Elegir cuáles borrar</button>
+                <button className="btn danger" style={{ marginTop: 10 }} disabled={nPeriodo === 0} onClick={() => setPaso("periodo")}>
+                  Borrar {modo === "mes" ? "el mes" : "el año"}: {etiquetaPeriodo} ({nPeriodo})
+                </button>
+                <button className="btn danger" style={{ marginTop: 10 }} disabled={nTotal === 0} onClick={() => setPaso("todo")}>
+                  Borrar todos los movimientos ({nTotal})
+                </button>
+                <p className="sub" style={{ fontSize: 12.5, margin: "12px 0 0" }}>{aviso}</p>
+                <button className="btn ghost" style={{ marginTop: 10 }} onClick={cerrar}>Cancelar</button>
+              </>
+            ) : (
+              <>
+                <h3 style={{ margin: "0 0 6px" }}>
+                  {paso === "periodo" ? `¿Borrar ${nPeriodo} movimientos de ${etiquetaPeriodo}?` : `¿Borrar los ${nTotal} movimientos?`}
+                </h3>
+                <p className="sub" style={{ fontSize: 13, margin: "0 0 14px" }}>
+                  {paso === "todo" ? "Se borra también el borrador de extracto en curso. " : ""}
+                  Podrás volver a importar esos movimientos desde el extracto. Se mantienen tus inversiones, el saldo inicial y lo aprendido de tus comercios.
+                </p>
+                <button className="btn danger" onClick={() => { paso === "todo" ? onReset() : onBorrarPeriodo(); cerrar(); }}>Sí, borrar</button>
+                <button className="btn ghost" style={{ marginTop: 10 }} onClick={cerrar}>Cancelar</button>
+              </>
+            )}
+          </div>
         </div>
       )}
     </div>
@@ -1049,6 +1111,14 @@ export default function App() {
     setBorrador(null);
   };
 
+  // al borrar movimientos importados se libera su id, para poder volver a importarlos
+  const borrarVarios = (ids) => {
+    const set = new Set(ids);
+    setMovsRaw(movsRaw.filter((m) => !set.has(m.id)));
+    const liberados = new Set(ids.filter((id) => String(id).startsWith("tr-")).map((id) => String(id).slice(3)));
+    if (liberados.size) setVistos(vistos.filter((v) => !liberados.has(v)));
+  };
+
   const reiniciarMovimientos = () => {
     setMovsRaw(movsRaw.filter((m) => m.inversionId)); // las aportaciones se borran con su inversión
     setVistos([]);
@@ -1104,7 +1174,7 @@ export default function App() {
         />
       )}
       {tab === "inversiones" && <Inversiones inversiones={inversiones} setInversiones={setInversiones} onAnadir={anadirInversion} onBorrar={borrarInversion} />}
-      {tab === "gastos" && <Gastos movs={movs} abrir={setAbierto} onReset={reiniciarMovimientos} />}
+      {tab === "gastos" && <Gastos movs={movs} abrir={setAbierto} onReset={reiniciarMovimientos} onBorrar={borrarVarios} />}
 
       {abierto && (
         <DetalleGasto key={abierto.id} gasto={abierto} onClose={() => setAbierto(null)} onSave={guardarGasto} onDelete={borrarGasto} />

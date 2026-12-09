@@ -272,3 +272,11 @@ input[type="date"]::-webkit-calendar-picker-indicator { opacity: 0.6; }
 .est-duda { color: #ffb347; }
 .est-inversion { color: #4b9bff; }
 .est-duplicado, .est-ignorar { color: var(--muted); }
+
+/* ---- selección para borrar ---- */
+.cbox { width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--muted); flex: none; margin-right: 10px; display: grid; place-items: center; font-size: 13px; color: #fff; }
+.cbox.on { background: var(--accent); border-color: var(--accent); }
+.row.selec { background: rgba(124,92,255,.10); }
+.selbar { position: sticky; bottom: 84px; display: flex; align-items: center; gap: 8px; background: var(--card); border: 1px solid var(--accent); border-radius: 16px; padding: 10px 12px; margin-top: 16px; box-shadow: 0 8px 24px rgba(0,0,0,.4); }
+.selbar span { flex: 1; font-weight: 600; font-size: 14px; }
+.selbar .btn { width: auto; padding: 10px 14px; margin: 0; }
