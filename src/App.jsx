@@ -21,17 +21,18 @@ const BASE_INVERSION = { n: "Inversión", e: "📈", c: "#4b9bff" };
 // "nombre" y "e" son lo que se ve y se puede personalizar en Ajustes.
 const conEt = (c, et) => ({ ...c, nombre: et[c.n]?.n || c.n, e: et[c.n]?.e || c.e });
 let CATS, INGRESO_CATS, CAT_INVERSION;
-function aplicarEtiquetas(et = {}) {
-  CATS = BASE_CATS.map((c) => conEt(c, et));
-  INGRESO_CATS = BASE_INGRESO.map((c) => conEt(c, et));
+function aplicarEtiquetas(et = {}, extras = []) {
+  const ext = (t) => extras.filter((x) => x.tipo === t).map((x) => ({ n: x.n, nombre: x.nombre, e: x.e, c: x.c, custom: true }));
+  CATS = [...BASE_CATS.map((c) => conEt(c, et)), ...ext("gasto")];
+  INGRESO_CATS = [...BASE_INGRESO.map((c) => conEt(c, et)), ...ext("ingreso")];
   CAT_INVERSION = conEt(BASE_INVERSION, et);
 }
 aplicarEtiquetas();
-const catOf = (n) => [...CATS, CAT_INVERSION, ...INGRESO_CATS].find((c) => c.n === n) || CATS[CATS.length - 1];
+const catOf = (n) => [...CATS, CAT_INVERSION, ...INGRESO_CATS].find((c) => c.n === n) || CATS.find((c) => c.n === "Varios");
 const catValida = (n, tipo) => {
   if (tipo !== "ingreso" && n === CAT_INVERSION.n) return n;
   const l = tipo === "ingreso" ? INGRESO_CATS : CATS;
-  return l.some((c) => c.n === n) ? n : l[l.length - 1].n;
+  return l.some((c) => c.n === n) ? n : tipo === "ingreso" ? "Otros ingresos" : "Varios";
 };
 const nCat = (n) => catOf(n).nombre;
 const esIngreso = (m) => m.tipo === "ingreso";
@@ -45,7 +46,6 @@ const paraAnalitica = (movs) =>
     }
     return m.categoria === CAT_INVERSION.n ? [] : [m];
   });
-const PIN = "0000";
 
 const TIPOS_INV = ["Fondo indexado", "ETF", "Acciones", "Cripto", "Otro"];
 const MESES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
@@ -1019,21 +1019,30 @@ const primero = (t) => {
   return Array.from(t)[0] || "";
 };
 
-function EditarEtiqueta({ base, actual, otros, onSave, onClose }) {
+const COLORES = ["#ff6b81", "#7c5cff", "#3ddc97", "#ffb347", "#38d6c4", "#f06bd9", "#4b9bff", "#e5c07b"];
+
+function EditarEtiqueta({ base, actual, otros, nueva, tipo, nAfectados, onSave, onBorrar, onClose }) {
+  const custom = nueva || !base;
   const [nombre, setNombre] = useState(actual.nombre);
   const [emoji, setEmoji] = useState(actual.e);
+  const [color, setColor] = useState(actual.c);
+  const [borrando, setBorrando] = useState(false);
   const dup = otros.some((o) => o.toLowerCase() === nombre.trim().toLowerCase());
   const valido = nombre.trim().length > 0 && !dup && !!emoji;
-  const submit = (e) => { e.preventDefault(); if (valido) onSave({ n: nombre.trim(), e: emoji }); };
+  const submit = (e) => { e.preventDefault(); if (valido) onSave({ n: nombre.trim(), e: emoji, c: color }); };
+  const destino = tipo === "ingreso" ? "Otros ingresos" : "Varios";
   return (
     <div className="sheet-bg" onClick={onClose}>
       <form className="sheet" onClick={(e) => e.stopPropagation()} onSubmit={submit}>
         <div className="sheet-head">
-          <div className="ico" style={{ background: base.c + "26", fontSize: 26 }}>{emoji || "❔"}</div>
-          <div><h3 style={{ margin: 0 }}>{nombre.trim() || "Sin nombre"}</h3></div>
+          <div className="ico" style={{ background: color + "26", fontSize: 26 }}>{emoji || "❔"}</div>
+          <div>
+            <h3 style={{ margin: 0 }}>{nombre.trim() || "Sin nombre"}</h3>
+            {nueva && <div className="s" style={{ color: "var(--muted)", fontSize: 13 }}>Nueva categoría de {tipo === "ingreso" ? "ingresos" : "gastos"}</div>}
+          </div>
         </div>
         <label className="field"><span>Nombre</span>
-          <input value={nombre} maxLength={20} onChange={(e) => setNombre(e.target.value)} />
+          <input value={nombre} maxLength={20} autoFocus={!!nueva} onChange={(e) => setNombre(e.target.value)} />
         </label>
         {dup && <p className="sub" style={{ color: "var(--bad)", margin: "-6px 0 10px", fontSize: 13 }}>Ya tienes otra etiqueta con ese nombre.</p>}
         <div className="field"><span>Emoticono</span>
@@ -1044,85 +1053,358 @@ function EditarEtiqueta({ base, actual, otros, onSave, onClose }) {
           </div>
           <input value="" placeholder="…o escribe / pega el tuyo" onChange={(e) => { const v = primero(e.target.value.trim()); if (v) setEmoji(v); }} />
         </div>
-        <button className="btn" style={{ marginTop: 14 }} disabled={!valido}>Guardar</button>
-        <button type="button" className="btn ghost" style={{ marginTop: 10 }} onClick={() => onSave(null)}>Restaurar original ({base.e} {base.n})</button>
+        {custom && (
+          <div className="field"><span>Color</span>
+            <div className="swatches">
+              {COLORES.map((x) => (
+                <button type="button" key={x} className={color === x ? "on" : ""} style={{ background: x }} onClick={() => setColor(x)} aria-label={x} />
+              ))}
+            </div>
+          </div>
+        )}
+        <button className="btn" style={{ marginTop: 14 }} disabled={!valido}>{nueva ? "Crear categoría" : "Guardar"}</button>
+        {!custom && (
+          <button type="button" className="btn ghost" style={{ marginTop: 10 }} onClick={() => onSave(null)}>Restaurar original ({base.e} {base.n})</button>
+        )}
+        {custom && !nueva && (
+          !borrando ? (
+            <button type="button" className="btn danger" style={{ marginTop: 10 }} onClick={() => setBorrando(true)}>Borrar categoría</button>
+          ) : (
+            <div className="card" style={{ marginTop: 10, background: "var(--card2)" }}>
+              <b>¿Borrar “{actual.nombre}”?</b>
+              <p className="sub" style={{ fontSize: 13, margin: "6px 0 12px" }}>
+                {nAfectados > 0 ? `Sus ${nAfectados} movimientos pasarán a ${destino}. ` : ""}También se borran las reglas que apuntaban a ella.
+              </p>
+              <button type="button" className="btn danger" onClick={onBorrar}>Sí, borrar</button>
+            </div>
+          )
+        )}
         <button type="button" className="btn ghost" style={{ marginTop: 10 }} onClick={onClose}>Cancelar</button>
       </form>
     </div>
   );
 }
 
-function Ajustes({ tema, setTema, etiquetas, setEtiquetas }) {
-  const [editando, setEditando] = useState(null);
-  const grupos = [
-    ["Gastos", BASE_CATS, CATS],
-    ["Ingresos", BASE_INGRESO, INGRESO_CATS],
-    ["Inversión", [BASE_INVERSION], [CAT_INVERSION]],
-  ];
-  const todas = [...CATS, ...INGRESO_CATS, CAT_INVERSION];
-  const guardar = (base, v) => {
-    const nuevo = { ...etiquetas };
-    if (!v || (v.n === base.n && v.e === base.e)) delete nuevo[base.n];
-    else nuevo[base.n] = v;
-    setEtiquetas(nuevo);
-    setEditando(null);
-  };
+const diasDesde = (f) => Math.floor((Date.now() - new Date(f + "T00:00:00").getTime()) / 864e5);
+
+function Subpagina({ titulo, onBack, children }) {
   return (
     <div className="screen">
-      <h1>Ajustes</h1>
-      <p className="sub">Personaliza la app a tu gusto</p>
+      <button className="back" onClick={onBack}>‹ Ajustes</button>
+      <h1>{titulo}</h1>
+      {children}
+    </div>
+  );
+}
 
-      <h2 style={{ marginTop: 8 }}>Tema</h2>
-      <div className="temas">
-        {TEMAS.map((t) => (
-          <button key={t.id} className={"tema " + (tema === t.id ? "on" : "")} onClick={() => setTema(t.id)}>
-            <span className="mini" style={{ background: t.bg }}>
-              <i style={{ background: t.card }} /><i style={{ background: t.card, width: "60%" }} />
-              <b style={{ background: t.ac }} />
-            </span>
-            {t.n}
-          </button>
-        ))}
-      </div>
+function PaginaTema({ tema, setTema }) {
+  return (
+    <div className="temas" style={{ marginTop: 16 }}>
+      {TEMAS.map((t) => (
+        <button key={t.id} className={"tema " + (tema === t.id ? "on" : "")} onClick={() => setTema(t.id)}>
+          <span className="mini" style={{ background: t.bg }}>
+            <i style={{ background: t.card }} /><i style={{ background: t.card, width: "60%" }} />
+            <b style={{ background: t.ac }} />
+          </span>
+          {t.n}
+        </button>
+      ))}
+    </div>
+  );
+}
 
-      <h2>Etiquetas</h2>
-      <p className="sub" style={{ marginTop: -4 }}>Toca una para cambiar su nombre o su emoticono. Los movimientos que ya tienes se actualizan solos.</p>
-      {grupos.map(([titulo, bases, actuales]) => (
+function PaginaEtiquetas({ movs, etiquetas, setEtiquetas, catsExtra, setCatsExtra, onBorrarCat }) {
+  const [editando, setEditando] = useState(null); // { c, base, tipo, nueva }
+  const grupos = [["Gastos", "gasto", CATS, BASE_CATS], ["Ingresos", "ingreso", INGRESO_CATS, BASE_INGRESO], ["Inversión", "inversion", [CAT_INVERSION], [BASE_INVERSION]]];
+  const todas = [...CATS, ...INGRESO_CATS, CAT_INVERSION];
+
+  const guardar = (v) => {
+    const { c, base, tipo, nueva } = editando;
+    if (nueva) {
+      setCatsExtra([...catsExtra, { n: "x" + Date.now().toString(36), nombre: v.n, e: v.e, c: v.c, tipo }]);
+    } else if (!base) {
+      setCatsExtra(catsExtra.map((x) => (x.n === c.n ? { ...x, nombre: v.n, e: v.e, c: v.c } : x)));
+    } else {
+      const nuevo = { ...etiquetas };
+      if (!v || (v.n === base.n && v.e === base.e)) delete nuevo[base.n];
+      else nuevo[base.n] = { n: v.n, e: v.e };
+      setEtiquetas(nuevo);
+    }
+    setEditando(null);
+  };
+
+  return (
+    <>
+      <p className="sub" style={{ marginTop: 4 }}>Cambia el nombre y el emoticono de cualquier categoría, o crea las tuyas. Los movimientos que ya tienes se actualizan solos.</p>
+      {grupos.map(([titulo, tipo, lista, bases]) => (
         <div key={titulo}>
           <div className="dia">{titulo}</div>
           <div className="card" style={{ padding: "4px 16px", marginBottom: 12 }}>
-            {bases.map((b, i) => {
-              const a = actuales[i];
+            {lista.map((c) => {
+              const base = bases.find((b) => b.n === c.n);
               return (
-                <div key={b.n} className="row click" role="button" onClick={() => setEditando({ base: b, actual: a })}>
-                  <div className="ico" style={{ background: b.c + "26" }}>{a.e}</div>
+                <div key={c.n} className="row click" role="button" onClick={() => setEditando({ c, base, tipo })}>
+                  <div className="ico" style={{ background: c.c + "26" }}>{c.e}</div>
                   <div className="mid">
-                    <div className="t">{a.nombre}</div>
-                    {a.nombre !== b.n && <div className="s">Original: {b.n}</div>}
+                    <div className="t">{c.nombre}</div>
+                    {base ? c.nombre !== base.n && <div className="s">Original: {base.n}</div> : <div className="s">Creada por ti</div>}
                   </div>
                   <span style={{ color: "var(--muted)" }}>›</span>
                 </div>
               );
             })}
+            {tipo !== "inversion" && (
+              <div className="row click" role="button" onClick={() => setEditando({
+                c: { nombre: "", e: "✨", c: COLORES[catsExtra.length % COLORES.length] }, tipo, nueva: true,
+              })}>
+                <div className="ico" style={{ background: "var(--card2)" }}>＋</div>
+                <div className="mid"><div className="t" style={{ color: "var(--accent2)" }}>Nueva categoría</div></div>
+              </div>
+            )}
           </div>
         </div>
       ))}
 
       {editando && (
         <EditarEtiqueta
-          key={editando.base.n} base={editando.base} actual={editando.actual}
-          otros={todas.filter((c) => c.n !== editando.base.n).map((c) => c.nombre)}
-          onSave={(v) => guardar(editando.base, v)}
+          key={editando.c.n || "nueva"} base={editando.base} actual={editando.c} nueva={editando.nueva} tipo={editando.tipo}
+          otros={todas.filter((c) => c.n !== editando.c.n).map((c) => c.nombre)}
+          nAfectados={movs.filter((m) => m.categoria === editando.c.n).length}
+          onSave={guardar}
+          onBorrar={() => { onBorrarCat(editando.c.n); setEditando(null); }}
           onClose={() => setEditando(null)}
         />
       )}
+    </>
+  );
+}
+
+const CLAVES_COPIA = ["gastos", "inversiones", "efectivoBase", "reglas", "vistos", "etiquetas", "catsExtra", "tema"];
+
+function validarCopia(j) {
+  const d = j && j.app === "fintrack" && j.datos;
+  if (!d || typeof d !== "object") throw new Error("Este archivo no es una copia de Fintrack.");
+  const arr = (x) => x === undefined || Array.isArray(x);
+  const obj = (x) => x === undefined || (x && typeof x === "object" && !Array.isArray(x));
+  if (!arr(d.gastos) || !arr(d.inversiones) || !arr(d.vistos) || !arr(d.catsExtra) || !obj(d.reglas) || !obj(d.etiquetas)
+      || (d.efectivoBase !== undefined && typeof d.efectivoBase !== "number")) throw new Error("La copia está dañada o tiene un formato que no reconozco.");
+  if ((d.gastos || []).some((g) => !g || typeof g.fecha !== "string" || typeof g.importe !== "number")) throw new Error("La copia está dañada: hay movimientos incompletos.");
+  return j;
+}
+
+function PaginaCopia({ datos, ultima, setUltima }) {
+  const [msg, setMsg] = useState(null);
+  const [pend, setPend] = useState(null);
+  const [seguro, setSeguro] = useState(false);
+
+  async function exportar() {
+    setMsg(null);
+    const dia = hoy();
+    const contenido = JSON.stringify({ app: "fintrack", version: 1, fecha: new Date().toISOString(), datos }, null, 1);
+    const file = new File([contenido], `fintrack-${dia}.json`, { type: "application/json" });
+    try {
+      if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        await navigator.share({ files: [file], title: "Copia de Fintrack" });
+      } else {
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(file); a.download = file.name;
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+      }
+      setUltima(dia);
+      setMsg({ ok: true, t: "Copia creada. Guárdala en Archivos (iCloud Drive) para tenerla a salvo." });
+    } catch (e) {
+      if (e && e.name !== "AbortError") setMsg({ ok: false, t: "No he podido crear la copia." });
+    }
+  }
+
+  async function elegir(e) {
+    const f = e.target.files?.[0];
+    e.target.value = "";
+    if (!f) return;
+    setMsg(null); setSeguro(false);
+    try { setPend(validarCopia(JSON.parse(await f.text()))); }
+    catch (err) { setPend(null); setMsg({ ok: false, t: err.message && !(err instanceof SyntaxError) ? err.message : "No he podido leer el archivo." }); }
+  }
+
+  function restaurar() {
+    CLAVES_COPIA.forEach((k) => {
+      const v = pend.datos[k];
+      if (v === undefined) localStorage.removeItem(k); else localStorage.setItem(k, JSON.stringify(v));
+    });
+    localStorage.removeItem("borrador");
+    location.reload();
+  }
+
+  const aviso = ultima === null ? "Aún no has hecho ninguna copia." : (() => {
+    const d = diasDesde(ultima);
+    return d <= 0 ? "Última copia: hoy." : `Última copia: hace ${d} ${d === 1 ? "día" : "días"}.`;
+  })();
+  const vieja = ultima === null || diasDesde(ultima) > 30;
+
+  return (
+    <>
+      <p className="sub" style={{ marginTop: 4 }}>
+        Tus datos viven solo en este navegador: si borras los datos de Safari o cambias de móvil, se pierden. Una copia en un archivo los protege.
+      </p>
+
+      <div className="card">
+        <b>Exportar</b>
+        <p className="sub" style={{ margin: "6px 0 12px", fontSize: 13 }}>
+          {datos.gastos.length} movimientos, {datos.inversiones.length} inversiones y {Object.keys(datos.reglas).length} reglas. No incluye el código de privacidad.
+        </p>
+        <button className="btn" onClick={exportar}>Crear copia de seguridad</button>
+        <p className="sub" style={{ margin: "10px 0 0", fontSize: 12.5, color: vieja ? "#ffb347" : undefined }}>{aviso}</p>
+      </div>
+
+      <div className="card" style={{ marginTop: 12 }}>
+        <b>Importar</b>
+        <p className="sub" style={{ margin: "6px 0 12px", fontSize: 13 }}>Restaura una copia. Sustituye todo lo que tienes ahora.</p>
+        <label className="btn ghost" style={{ display: "block", textAlign: "center" }}>
+          Elegir archivo de copia
+          <input type="file" accept=".json,application/json" onChange={elegir} style={{ display: "none" }} />
+        </label>
+      </div>
+
+      {pend && (
+        <div className="card" style={{ marginTop: 12 }}>
+          <b>Copia del {new Date(pend.fecha || Date.now()).toLocaleDateString("es-ES", { day: "numeric", month: "long", year: "numeric" })}</b>
+          <p className="sub" style={{ margin: "6px 0 12px", fontSize: 13 }}>
+            {(pend.datos.gastos || []).length} movimientos, {(pend.datos.inversiones || []).length} inversiones y {Object.keys(pend.datos.reglas || {}).length} reglas.
+            Ahora tienes {datos.gastos.length} movimientos: se sustituirán.
+          </p>
+          <button className="btn danger" onClick={() => (seguro ? restaurar() : setSeguro(true))}>{seguro ? "¿Seguro? Sustituir mis datos" : "Restaurar esta copia"}</button>
+          <button className="btn ghost" style={{ marginTop: 10 }} onClick={() => setPend(null)}>Cancelar</button>
+        </div>
+      )}
+
+      {msg && <div className="note" style={{ color: msg.ok ? "var(--good)" : "var(--bad)", marginTop: 12 }}>{msg.t}</div>}
+    </>
+  );
+}
+
+function PaginaPin({ pin, setPin }) {
+  const [paso, setPaso] = useState("actual");
+  const [temp, setTemp] = useState("");
+  return (
+    <div style={{ marginTop: 28 }}>
+      {paso === "actual" && <PinPad key="a" titulo="Código actual" sub="Introduce el código que usas ahora" onCompleto={(c) => (c === pin ? (setPaso("nuevo"), true) : false)} />}
+      {paso === "nuevo" && <PinPad key="n" titulo="Código nuevo" sub="Elige 4 dígitos" onCompleto={(c) => { setTemp(c); setPaso("repetir"); return true; }} />}
+      {paso === "repetir" && (
+        <>
+          <PinPad key="r" titulo="Repite el código nuevo" sub="Para confirmar que no te has equivocado" onCompleto={(c) => (c === temp ? (setPin(c), setPaso("hecho"), true) : false)} />
+          <button className="btn ghost" style={{ marginTop: 16 }} onClick={() => setPaso("nuevo")}>Volver a elegirlo</button>
+        </>
+      )}
+      {paso === "hecho" && (
+        <div className="card">
+          <b>✓ Código cambiado</b>
+          <p className="sub" style={{ margin: "6px 0 0", fontSize: 13 }}>Ya puedes usar el código nuevo para ver tu dinero. Recuerda que es solo un candado de privacidad, no cifra los datos.</p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function PaginaReglas({ reglas, setReglas, movs }) {
+  const [borrar, setBorrar] = useState(null);
+  const [todas, setTodas] = useState(false);
+  const nombreDe = (clave) => {
+    const m = movs.find((x) => x.comercio === clave);
+    return m ? m.nota || clave : clave.charAt(0) + clave.slice(1).toLowerCase();
+  };
+  const lista = Object.entries(reglas)
+    .map(([clave, r]) => ({ clave, r, nombre: nombreDe(clave) }))
+    .sort((a, b) => a.nombre.localeCompare(b.nombre, "es"));
+  const quitar = (clave) => { const n = { ...reglas }; delete n[clave]; setReglas(n); setBorrar(null); };
+
+  return (
+    <>
+      <p className="sub" style={{ marginTop: 4 }}>
+        La app las aprende cuando marcas “Recordar” al importar un extracto o cuando corriges la categoría de un movimiento importado. Borrar una regla no toca los movimientos que ya tienes: solo hará que la próxima vez te vuelva a preguntar.
+      </p>
+      {lista.length === 0 ? (
+        <div className="empty">Aún no hay reglas aprendidas</div>
+      ) : (
+        <>
+          <div className="card" style={{ padding: "4px 16px" }}>
+            {lista.map(({ clave, r, nombre }) => {
+              const c = r.accion === "ignorar" ? null : catOf(r.categoria);
+              return (
+                <div key={clave} className="row">
+                  <div className="ico" style={{ background: c ? c.c + "26" : "#8d93b826" }}>{c ? c.e : "🚫"}</div>
+                  <div className="mid">
+                    <div className="t">{nombre}</div>
+                    <div className="s">{c ? `${r.tipo === "ingreso" ? "Ingreso" : "Gasto"} → ${c.nombre}` : "Se ignora siempre"}</div>
+                  </div>
+                  {borrar === clave ? (
+                    <button className="mini-btn bad" onClick={() => quitar(clave)}>¿Borrar?</button>
+                  ) : (
+                    <button className="mini-btn" aria-label={"Borrar regla de " + nombre} onClick={() => setBorrar(clave)}>🗑</button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+          {!todas ? (
+            <button className="btn danger" style={{ marginTop: 16 }} onClick={() => setTodas(true)}>Borrar todas las reglas ({lista.length})</button>
+          ) : (
+            <div className="card" style={{ marginTop: 16 }}>
+              <b>¿Borrar las {lista.length} reglas?</b>
+              <button className="btn danger" style={{ marginTop: 12 }} onClick={() => { setReglas({}); setTodas(false); }}>Sí, borrar todas</button>
+              <button className="btn ghost" style={{ marginTop: 10 }} onClick={() => setTodas(false)}>Cancelar</button>
+            </div>
+          )}
+        </>
+      )}
+    </>
+  );
+}
+
+function Ajustes({ tema, setTema, etiquetas, setEtiquetas, catsExtra, setCatsExtra, onBorrarCat, movs, datosCopia, ultimaCopia, setUltimaCopia, pin, setPin, reglas, setReglas }) {
+  const [sec, setSec] = useState(null);
+  const volver = () => setSec(null);
+  const temaN = (TEMAS.find((t) => t.id === tema) || TEMAS[0]).n;
+  const nCats = CATS.length + INGRESO_CATS.length + 1;
+
+  if (sec === "tema") return <Subpagina titulo="Tema" onBack={volver}><PaginaTema tema={tema} setTema={setTema} /></Subpagina>;
+  if (sec === "etiquetas") return (
+    <Subpagina titulo="Etiquetas" onBack={volver}>
+      <PaginaEtiquetas movs={movs} etiquetas={etiquetas} setEtiquetas={setEtiquetas} catsExtra={catsExtra} setCatsExtra={setCatsExtra} onBorrarCat={onBorrarCat} />
+    </Subpagina>
+  );
+  if (sec === "copia") return <Subpagina titulo="Copia de seguridad" onBack={volver}><PaginaCopia datos={datosCopia} ultima={ultimaCopia} setUltima={setUltimaCopia} /></Subpagina>;
+  if (sec === "pin") return <Subpagina titulo="Código de privacidad" onBack={volver}><PaginaPin pin={pin} setPin={setPin} /></Subpagina>;
+  if (sec === "reglas") return <Subpagina titulo="Reglas aprendidas" onBack={volver}><PaginaReglas reglas={reglas} setReglas={setReglas} movs={movs} /></Subpagina>;
+
+  const dias = ultimaCopia === null ? null : diasDesde(ultimaCopia);
+  const items = [
+    ["tema", "🎨", "Tema", temaN],
+    ["etiquetas", "🏷️", "Etiquetas", `${nCats} categorías`],
+    ["reglas", "🧠", "Reglas aprendidas", `${Object.keys(reglas).length} guardadas`],
+    ["copia", "💾", "Copia de seguridad", dias === null ? "Aún sin copias" : dias <= 0 ? "Última: hoy" : `Última: hace ${dias} ${dias === 1 ? "día" : "días"}`],
+    ["pin", "🔒", "Código de privacidad", "Cambiar el código"],
+  ];
+  return (
+    <div className="screen">
+      <h1>Ajustes</h1>
+      <p className="sub">Personaliza la app a tu gusto</p>
+      <div className="card" style={{ padding: "4px 16px" }}>
+        {items.map(([id, e, t, sub]) => (
+          <div key={id} className="row click" role="button" onClick={() => setSec(id)}>
+            <div className="ico" style={{ background: "var(--card2)" }}>{e}</div>
+            <div className="mid"><div className="t">{t}</div><div className="s">{sub}</div></div>
+            <span style={{ color: "var(--muted)" }}>›</span>
+          </div>
+        ))}
+      </div>
     </div>
   );
 }
 
 /* ---------- código de privacidad y ventana de cartera ---------- */
 
-function PinSheet({ onOk, onClose }) {
+function PinPad({ titulo, sub, onCompleto }) {
   const [d, setD] = useState("");
   const [err, setErr] = useState(false);
 
@@ -1132,28 +1414,33 @@ function PinSheet({ onOk, onClose }) {
     if (d.length >= 4) return;
     const n = d + k;
     setD(n);
-    if (n.length === 4) {
-      if (n === PIN) onOk();
-      else {
-        setErr(true);
-        setTimeout(() => { setErr(false); setD(""); }, 550);
-      }
+    if (n.length === 4 && !onCompleto(n)) {
+      setErr(true);
+      setTimeout(() => { setErr(false); setD(""); }, 550);
     }
   }
 
   return (
+    <>
+      <h3 style={{ textAlign: "center", marginBottom: 4 }}>{titulo}</h3>
+      <p className="sub" style={{ textAlign: "center" }}>{sub}</p>
+      <div className={"pin-dots " + (err ? "err" : "")}>
+        {[0, 1, 2, 3].map((i) => <i key={i} className={i < d.length ? "on" : ""} />)}
+      </div>
+      <div className="keypad">
+        {["1", "2", "3", "4", "5", "6", "7", "8", "9", "", "0", "←"].map((k, i) =>
+          k === "" ? <span key={i} /> : <button key={i} type="button" onClick={() => tecla(k)}>{k}</button>
+        )}
+      </div>
+    </>
+  );
+}
+
+function PinSheet({ pin, onOk, onClose }) {
+  return (
     <div className="sheet-bg" onClick={onClose}>
       <div className="sheet" onClick={(e) => e.stopPropagation()}>
-        <h3 style={{ textAlign: "center", marginBottom: 4 }}>Introduce el código</h3>
-        <p className="sub" style={{ textAlign: "center" }}>Para ver tu dinero</p>
-        <div className={"pin-dots " + (err ? "err" : "")}>
-          {[0, 1, 2, 3].map((i) => <i key={i} className={i < d.length ? "on" : ""} />)}
-        </div>
-        <div className="keypad">
-          {["1", "2", "3", "4", "5", "6", "7", "8", "9", "", "0", "←"].map((k, i) =>
-            k === "" ? <span key={i} /> : <button key={i} type="button" onClick={() => tecla(k)}>{k}</button>
-          )}
-        </div>
+        <PinPad titulo="Introduce el código" sub="Para ver tu dinero" onCompleto={(c) => (c === pin ? (onOk(), true) : false)} />
         <button type="button" className="btn ghost" style={{ marginTop: 16 }} onClick={onClose}>Cancelar</button>
       </div>
     </div>
@@ -1209,7 +1496,10 @@ export default function App() {
   const [abierto, setAbierto] = useState(null);
   const [tema, setTema] = useLocal("tema", "oscuro");
   const [etiquetas, setEtiquetas] = useLocal("etiquetas", {});
-  aplicarEtiquetas(etiquetas);
+  const [catsExtra, setCatsExtra] = useLocal("catsExtra", []);
+  const [pin, setPin] = useLocal("pin", "0000");
+  const [ultimaCopia, setUltimaCopia] = useLocal("ultimaCopia", null);
+  aplicarEtiquetas(etiquetas, catsExtra);
   useEffect(() => {
     document.documentElement.dataset.tema = tema;
     const t = TEMAS.find((x) => x.id === tema) || TEMAS[0];
@@ -1301,6 +1591,20 @@ export default function App() {
     if (liberados.size) setVistos(vistos.filter((v) => !liberados.has(v)));
   };
 
+  // al borrar una categoría propia, sus movimientos pasan a la categoría general del mismo tipo
+  const borrarCategoria = (id) => {
+    const extra = catsExtra.find((x) => x.n === id);
+    if (!extra) return;
+    const destino = extra.tipo === "ingreso" ? "Otros ingresos" : "Varios";
+    setMovsRaw(movsRaw.map((m) => ({
+      ...m,
+      ...(m.categoria === id ? { categoria: destino } : {}),
+      ...(m.compensa === id ? { compensa: "Ocio" } : {}),
+    })));
+    setReglas(Object.fromEntries(Object.entries(reglas).filter(([, r]) => r.categoria !== id)));
+    setCatsExtra(catsExtra.filter((x) => x.n !== id));
+  };
+
   const reiniciarMovimientos = () => {
     setMovsRaw(movsRaw.filter((m) => m.inversionId)); // las aportaciones se borran con su inversión
     setVistos([]);
@@ -1359,7 +1663,14 @@ export default function App() {
       {tab === "inversiones" && <Inversiones inversiones={inversiones} setInversiones={setInversiones} onAnadir={anadirInversion} onBorrar={borrarInversion} />}
       {tab === "gastos" && <Gastos movs={movs} abrir={setAbierto} onReset={reiniciarMovimientos} onBorrar={borrarVarios} />}
 
-      {tab === "ajustes" && <Ajustes tema={tema} setTema={setTema} etiquetas={etiquetas} setEtiquetas={setEtiquetas} />}
+      {tab === "ajustes" && (
+        <Ajustes
+          tema={tema} setTema={setTema} etiquetas={etiquetas} setEtiquetas={setEtiquetas}
+          catsExtra={catsExtra} setCatsExtra={setCatsExtra} onBorrarCat={borrarCategoria} movs={movs}
+          datosCopia={{ gastos: movsRaw, inversiones, efectivoBase, reglas, vistos, etiquetas, catsExtra, tema }}
+          ultimaCopia={ultimaCopia} setUltimaCopia={setUltimaCopia} pin={pin} setPin={setPin} reglas={reglas} setReglas={setReglas}
+        />
+      )}
 
       {abierto && (
         <DetalleGasto key={abierto.id} gasto={abierto} onClose={() => setAbierto(null)} onSave={guardarGasto} onDelete={borrarGasto} />
@@ -1371,6 +1682,7 @@ export default function App() {
 
       {pinCb && (
         <PinSheet
+          pin={pin}
           onClose={() => setPinCb(null)}
           onOk={() => { const f = pinCb; setPinCb(null); f(); }}
         />
