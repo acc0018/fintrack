@@ -122,7 +122,7 @@ input[type="date"] { min-height: 49px; }
   color: #fff; background: linear-gradient(135deg, var(--accent), #4b7bff); cursor: pointer;
 }
 .btn:disabled { opacity: 0.4; }
-.btn.ghost { background: var(--card2); }
+.btn.ghost { background: var(--card2); color: var(--text); }
 
 .drop {
   border: 2px dashed var(--line2); border-radius: var(--radius); padding: 30px 16px;
@@ -324,3 +324,5 @@ input[type="date"]::-webkit-calendar-picker-indicator { opacity: 0.6; }
 .back { background: none; border: 0; color: var(--accent2); font-size: 16px; font-weight: 600; padding: 0 0 10px; cursor: pointer; }
 .mini-btn { border: 0; background: var(--card2); color: var(--text); border-radius: 12px; padding: 8px 11px; font-size: 14px; cursor: pointer; }
 .mini-btn.bad { background: rgba(255, 107, 129, 0.16); color: var(--bad); font-weight: 600; font-size: 13px; }
+
+.opcion { background: var(--card2); border-radius: 16px; padding: 14px; }

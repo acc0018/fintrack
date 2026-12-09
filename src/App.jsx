@@ -21,18 +21,24 @@ const BASE_INVERSION = { n: "Inversión", e: "📈", c: "#4b9bff" };
 // "nombre" y "e" son lo que se ve y se puede personalizar en Ajustes.
 const conEt = (c, et) => ({ ...c, nombre: et[c.n]?.n || c.n, e: et[c.n]?.e || c.e });
 let CATS, INGRESO_CATS, CAT_INVERSION;
-function aplicarEtiquetas(et = {}, extras = []) {
+function aplicarEtiquetas(et = {}, extras = [], borradas = []) {
   const ext = (t) => extras.filter((x) => x.tipo === t).map((x) => ({ n: x.n, nombre: x.nombre, e: x.e, c: x.c, custom: true }));
-  CATS = [...BASE_CATS.map((c) => conEt(c, et)), ...ext("gasto")];
-  INGRESO_CATS = [...BASE_INGRESO.map((c) => conEt(c, et)), ...ext("ingreso")];
+  const vivas = (l) => l.filter((c) => !borradas.includes(c.n)).map((c) => conEt(c, et));
+  CATS = [...vivas(BASE_CATS), ...ext("gasto")];
+  INGRESO_CATS = [...vivas(BASE_INGRESO), ...ext("ingreso")];
   CAT_INVERSION = conEt(BASE_INVERSION, et);
 }
 aplicarEtiquetas();
-const catOf = (n) => [...CATS, CAT_INVERSION, ...INGRESO_CATS].find((c) => c.n === n) || CATS.find((c) => c.n === "Varios");
+const catOf = (n) => [...CATS, CAT_INVERSION, ...INGRESO_CATS].find((c) => c.n === n) || CATS.find((c) => c.n === "Varios") || CATS[CATS.length - 1];
+// categoría general a la que van a parar los movimientos cuyo tipo de categoría ya no existe
+const fallbackDe = (tipo, lista) => {
+  const l = lista || (tipo === "ingreso" ? INGRESO_CATS : CATS);
+  return (l.find((c) => c.n === (tipo === "ingreso" ? "Otros ingresos" : "Varios")) || l[l.length - 1]).n;
+};
 const catValida = (n, tipo) => {
   if (tipo !== "ingreso" && n === CAT_INVERSION.n) return n;
   const l = tipo === "ingreso" ? INGRESO_CATS : CATS;
-  return l.some((c) => c.n === n) ? n : tipo === "ingreso" ? "Otros ingresos" : "Varios";
+  return l.some((c) => c.n === n) ? n : fallbackDe(tipo);
 };
 const nCat = (n) => catOf(n).nombre;
 const esIngreso = (m) => m.tipo === "ingreso";
@@ -42,7 +48,7 @@ const esIngreso = (m) => m.tipo === "ingreso";
 const paraAnalitica = (movs) =>
   movs.flatMap((m) => {
     if (esIngreso(m)) {
-      return m.categoria === "Bizum" ? [{ ...m, tipo: "gasto", importe: -m.importe, categoria: m.compensa || "Ocio" }] : [];
+      return m.categoria === "Bizum" ? [{ ...m, tipo: "gasto", importe: -m.importe, categoria: catValida(m.compensa || "Ocio", "gasto") }] : [];
     }
     return m.categoria === CAT_INVERSION.n ? [] : [m];
   });
@@ -155,7 +161,7 @@ function Donut({ datos, total }) {
   let acc = 0;
   return (
     <svg viewBox="0 0 100 100" width="130" height="130" style={{ flex: "none" }}>
-      <circle cx="50" cy="50" r={r} fill="none" stroke="#232846" strokeWidth="14" />
+      <circle cx="50" cy="50" r={r} fill="none" stroke="var(--card2)" strokeWidth="14" />
       {datos.map((d) => {
         const len = (d.total / total) * C;
         const el = (
@@ -170,8 +176,8 @@ function Donut({ datos, total }) {
         acc += len;
         return el;
       })}
-      <text x="50" y="48" textAnchor="middle" fill="#8d93b8" fontSize="7">Total</text>
-      <text x="50" y="59" textAnchor="middle" fill="#f2f4ff" fontSize="10" fontWeight="700">{eur0(total)}</text>
+      <text x="50" y="48" textAnchor="middle" fill="var(--muted)" fontSize="7">Total</text>
+      <text x="50" y="59" textAnchor="middle" fill="var(--text)" fontSize="10" fontWeight="700">{eur0(total)}</text>
     </svg>
   );
 }
@@ -184,7 +190,7 @@ function FilaGasto({ g, onOpen, conFecha, sel }) {
       <div className="ico" style={{ background: c.c + "26" }}>{c.e}</div>
       <div className="mid">
         <div className="t">{g.nota || nCat(g.categoria)}</div>
-        <div className="s">{g.categoria === "Bizum" && g.compensa ? `${nCat("Bizum")} · compensa ${nCat(g.compensa)}` : nCat(g.categoria)}{conFecha && ` · ${fechaCorta(g.fecha)}`}</div>
+        <div className="s">{g.categoria === "Bizum" && g.compensa ? `${nCat("Bizum")} · compensa ${nCat(catValida(g.compensa || "Ocio", "gasto"))}` : nCat(g.categoria)}{conFecha && ` · ${fechaCorta(g.fecha)}`}</div>
       </div>
       <div className={"amt " + (esIngreso(g) ? "pos" : "")}>{esIngreso(g) ? "+" : "−"}{eur(g.importe)}</div>
     </div>
@@ -196,7 +202,7 @@ function FilaGasto({ g, onOpen, conFecha, sel }) {
 function DetalleGasto({ gasto, onClose, onSave, onDelete }) {
   const [importe, setImporte] = useState(String(gasto.importe).replace(".", ","));
   const lista = esIngreso(gasto) ? INGRESO_CATS : gasto.categoria === CAT_INVERSION.n ? [CAT_INVERSION] : CATS;
-  const [compensa, setCompensa] = useState(gasto.compensa || "Ocio");
+  const [compensa, setCompensa] = useState(catValida(gasto.compensa || "Ocio", "gasto"));
   const [categoria, setCategoria] = useState(catValida(gasto.categoria, gasto.tipo));
   const [fecha, setFecha] = useState(gasto.fecha);
   const [nota, setNota] = useState(gasto.nota || "");
@@ -818,6 +824,8 @@ function ImportarExtracto({ reglas, vistos, movs, borrador, setBorrador, onConfi
     try {
       const r = procesarCSV(await f.text(), reglas, new Set(vistos), movs);
       if (r.filas === 0) throw new Error("No he encontrado movimientos en el archivo.");
+      // si alguna categoría automática ya no existe (la borraste), va a la categoría general
+      r.items = r.items.map((i) => (i.estado === "importar" ? { ...i, categoria: catValida(i.categoria, i.importe < 0 ? "gasto" : "ingreso") } : i));
       setBorrador(r);
     } catch (err) {
       setError(err.message || "No he podido leer el archivo.");
@@ -915,7 +923,7 @@ function DetalleExtracto({ it, onSave, onClose }) {
   const [importe, setImporte] = useState(String(Math.abs(it.importe)).replace(".", ","));
   const [fecha, setFecha] = useState(it.fecha);
   const [nota, setNota] = useState(it.nota || it.nombre);
-  const [compensa, setCompensa] = useState(it.compensa || "Ocio");
+  const [compensa, setCompensa] = useState(catValida(it.compensa || "Ocio", "gasto"));
   const [recordar, setRecordar] = useState(true);
 
   const esCat = !!sel && !sel.startsWith("__");
@@ -1021,7 +1029,7 @@ const primero = (t) => {
 
 const COLORES = ["#ff6b81", "#7c5cff", "#3ddc97", "#ffb347", "#38d6c4", "#f06bd9", "#4b9bff", "#e5c07b"];
 
-function EditarEtiqueta({ base, actual, otros, nueva, tipo, nAfectados, onSave, onBorrar, onClose }) {
+function EditarEtiqueta({ base, actual, otros, nueva, tipo, nAfectados, puedeBorrar, destinoN, onSave, onBorrar, onClose }) {
   const custom = nueva || !base;
   const [nombre, setNombre] = useState(actual.nombre);
   const [emoji, setEmoji] = useState(actual.e);
@@ -1030,7 +1038,7 @@ function EditarEtiqueta({ base, actual, otros, nueva, tipo, nAfectados, onSave, 
   const dup = otros.some((o) => o.toLowerCase() === nombre.trim().toLowerCase());
   const valido = nombre.trim().length > 0 && !dup && !!emoji;
   const submit = (e) => { e.preventDefault(); if (valido) onSave({ n: nombre.trim(), e: emoji, c: color }); };
-  const destino = tipo === "ingreso" ? "Otros ingresos" : "Varios";
+  const destino = destinoN;
   return (
     <div className="sheet-bg" onClick={onClose}>
       <form className="sheet" onClick={(e) => e.stopPropagation()} onSubmit={submit}>
@@ -1066,14 +1074,14 @@ function EditarEtiqueta({ base, actual, otros, nueva, tipo, nAfectados, onSave, 
         {!custom && (
           <button type="button" className="btn ghost" style={{ marginTop: 10 }} onClick={() => onSave(null)}>Restaurar original ({base.e} {base.n})</button>
         )}
-        {custom && !nueva && (
+        {!nueva && puedeBorrar && (
           !borrando ? (
             <button type="button" className="btn danger" style={{ marginTop: 10 }} onClick={() => setBorrando(true)}>Borrar categoría</button>
           ) : (
             <div className="card" style={{ marginTop: 10, background: "var(--card2)" }}>
               <b>¿Borrar “{actual.nombre}”?</b>
               <p className="sub" style={{ fontSize: 13, margin: "6px 0 12px" }}>
-                {nAfectados > 0 ? `Sus ${nAfectados} movimientos pasarán a ${destino}. ` : ""}También se borran las reglas que apuntaban a ella.
+                {nAfectados > 0 ? `Sus ${nAfectados} movimientos pasarán a ${destino}. ` : ""}También se borran las reglas que apuntaban a ella. Podrás recuperarla desde esta misma pantalla.
               </p>
               <button type="button" className="btn danger" onClick={onBorrar}>Sí, borrar</button>
             </div>
@@ -1113,7 +1121,7 @@ function PaginaTema({ tema, setTema }) {
   );
 }
 
-function PaginaEtiquetas({ movs, etiquetas, setEtiquetas, catsExtra, setCatsExtra, onBorrarCat }) {
+function PaginaEtiquetas({ movs, etiquetas, setEtiquetas, catsExtra, setCatsExtra, catsBorradas, setCatsBorradas, onBorrarCat }) {
   const [editando, setEditando] = useState(null); // { c, base, tipo, nueva }
   const grupos = [["Gastos", "gasto", CATS, BASE_CATS], ["Ingresos", "ingreso", INGRESO_CATS, BASE_INGRESO], ["Inversión", "inversion", [CAT_INVERSION], [BASE_INVERSION]]];
   const todas = [...CATS, ...INGRESO_CATS, CAT_INVERSION];
@@ -1135,7 +1143,7 @@ function PaginaEtiquetas({ movs, etiquetas, setEtiquetas, catsExtra, setCatsExtr
 
   return (
     <>
-      <p className="sub" style={{ marginTop: 4 }}>Cambia el nombre y el emoticono de cualquier categoría, o crea las tuyas. Los movimientos que ya tienes se actualizan solos.</p>
+      <p className="sub" style={{ marginTop: 4 }}>Cambia el nombre y el emoticono de cualquier categoría, bórrala o crea las tuyas. Los movimientos que ya tienes se actualizan solos.</p>
       {grupos.map(([titulo, tipo, lista, bases]) => (
         <div key={titulo}>
           <div className="dia">{titulo}</div>
@@ -1165,11 +1173,31 @@ function PaginaEtiquetas({ movs, etiquetas, setEtiquetas, catsExtra, setCatsExtr
         </div>
       ))}
 
+      {catsBorradas.length > 0 && (
+        <>
+          <div className="dia">Borradas</div>
+          <div className="card" style={{ padding: "4px 16px", marginBottom: 12 }}>
+            {catsBorradas.map((id) => {
+              const b = [...BASE_CATS, ...BASE_INGRESO].find((x) => x.n === id);
+              return b && (
+                <div key={id} className="row click" role="button" onClick={() => setCatsBorradas(catsBorradas.filter((x) => x !== id))}>
+                  <div className="ico" style={{ background: b.c + "26" }}>{b.e}</div>
+                  <div className="mid"><div className="t">{b.n}</div><div className="s">Toca para recuperarla</div></div>
+                  <span style={{ color: "var(--accent2)" }}>↩</span>
+                </div>
+              );
+            })}
+          </div>
+        </>
+      )}
+
       {editando && (
         <EditarEtiqueta
           key={editando.c.n || "nueva"} base={editando.base} actual={editando.c} nueva={editando.nueva} tipo={editando.tipo}
           otros={todas.filter((c) => c.n !== editando.c.n).map((c) => c.nombre)}
           nAfectados={movs.filter((m) => m.categoria === editando.c.n).length}
+          puedeBorrar={editando.tipo !== "inversion" && (editando.tipo === "ingreso" ? INGRESO_CATS : CATS).length > 1}
+          destinoN={nCat(fallbackDe(editando.tipo, (editando.tipo === "ingreso" ? INGRESO_CATS : CATS).filter((c) => c.n !== editando.c.n)))}
           onSave={guardar}
           onBorrar={() => { onBorrarCat(editando.c.n); setEditando(null); }}
           onClose={() => setEditando(null)}
@@ -1179,7 +1207,29 @@ function PaginaEtiquetas({ movs, etiquetas, setEtiquetas, catsExtra, setCatsExtr
   );
 }
 
-const CLAVES_COPIA = ["gastos", "inversiones", "efectivoBase", "reglas", "vistos", "etiquetas", "catsExtra", "tema"];
+const CLAVES_COPIA = ["gastos", "inversiones", "efectivoBase", "reglas", "vistos", "etiquetas", "catsExtra", "catsBorradas", "tema"];
+
+// Mezcla: se conserva todo lo que ya tienes y se añade de la copia lo que falta.
+// Si algo está en los dos sitios (mismo id o misma regla), manda lo de la app.
+function mezclar(a, b) {
+  const unir = (x, y, k) => {
+    const ya = new Set(x.map((i) => i[k]));
+    const nuevos = (y || []).filter((i) => !ya.has(i[k]));
+    return [[...x, ...nuevos], nuevos.length];
+  };
+  const [gastos, ng] = unir(a.gastos, b.gastos, "id");
+  const [inversiones, ni] = unir(a.inversiones, b.inversiones, "id");
+  const [catsExtra, nc] = unir(a.catsExtra, b.catsExtra, "n");
+  const reglas = { ...(b.reglas || {}), ...a.reglas };
+  const nr = Object.keys(reglas).length - Object.keys(a.reglas).length;
+  const vistos = [...new Set([...a.vistos, ...(b.vistos || [])])];
+  const etiquetas = { ...(b.etiquetas || {}), ...a.etiquetas };
+  gastos.sort((x, y) => y.fecha.localeCompare(x.fecha));
+  return {
+    datos: { gastos, inversiones, efectivoBase: a.efectivoBase, reglas, vistos, etiquetas, catsExtra, catsBorradas: a.catsBorradas, tema: a.tema },
+    nuevos: { gastos: ng, repetidos: (b.gastos || []).length - ng, inversiones: ni, reglas: nr, categorias: nc },
+  };
+}
 
 function validarCopia(j) {
   const d = j && j.app === "fintrack" && j.datos;
@@ -1227,9 +1277,9 @@ function PaginaCopia({ datos, ultima, setUltima }) {
     catch (err) { setPend(null); setMsg({ ok: false, t: err.message && !(err instanceof SyntaxError) ? err.message : "No he podido leer el archivo." }); }
   }
 
-  function restaurar() {
+  function restaurar(datosFinal) {
     CLAVES_COPIA.forEach((k) => {
-      const v = pend.datos[k];
+      const v = datosFinal[k];
       if (v === undefined) localStorage.removeItem(k); else localStorage.setItem(k, JSON.stringify(v));
     });
     localStorage.removeItem("borrador");
@@ -1259,24 +1309,42 @@ function PaginaCopia({ datos, ultima, setUltima }) {
 
       <div className="card" style={{ marginTop: 12 }}>
         <b>Importar</b>
-        <p className="sub" style={{ margin: "6px 0 12px", fontSize: 13 }}>Restaura una copia. Sustituye todo lo que tienes ahora.</p>
+        <p className="sub" style={{ margin: "6px 0 12px", fontSize: 13 }}>Restaura una copia, sustituyendo o mezclando con lo que tienes.</p>
         <label className="btn ghost" style={{ display: "block", textAlign: "center" }}>
           Elegir archivo de copia
           <input type="file" accept=".json,application/json" onChange={elegir} style={{ display: "none" }} />
         </label>
       </div>
 
-      {pend && (
-        <div className="card" style={{ marginTop: 12 }}>
-          <b>Copia del {new Date(pend.fecha || Date.now()).toLocaleDateString("es-ES", { day: "numeric", month: "long", year: "numeric" })}</b>
-          <p className="sub" style={{ margin: "6px 0 12px", fontSize: 13 }}>
-            {(pend.datos.gastos || []).length} movimientos, {(pend.datos.inversiones || []).length} inversiones y {Object.keys(pend.datos.reglas || {}).length} reglas.
-            Ahora tienes {datos.gastos.length} movimientos: se sustituirán.
-          </p>
-          <button className="btn danger" onClick={() => (seguro ? restaurar() : setSeguro(true))}>{seguro ? "¿Seguro? Sustituir mis datos" : "Restaurar esta copia"}</button>
-          <button className="btn ghost" style={{ marginTop: 10 }} onClick={() => setPend(null)}>Cancelar</button>
-        </div>
-      )}
+      {pend && (() => {
+        const mz = mezclar(datos, pend.datos);
+        const n = mz.nuevos;
+        return (
+          <div className="card" style={{ marginTop: 12 }}>
+            <b>Copia del {new Date(pend.fecha || Date.now()).toLocaleDateString("es-ES", { day: "numeric", month: "long", year: "numeric" })}</b>
+            <p className="sub" style={{ margin: "6px 0 14px", fontSize: 13 }}>
+              Contiene {(pend.datos.gastos || []).length} movimientos, {(pend.datos.inversiones || []).length} inversiones y {Object.keys(pend.datos.reglas || {}).length} reglas. Ahora tienes {datos.gastos.length} movimientos. ¿Qué quieres hacer?
+            </p>
+
+            <div className="opcion">
+              <b>Mezclar con lo que tengo</b>
+              <p className="sub" style={{ margin: "4px 0 10px", fontSize: 13 }}>
+                Se queda todo lo tuyo y se añade lo que falte: {n.gastos} movimientos, {n.inversiones} inversiones, {n.reglas} reglas y {n.categorias} categorías propias nuevas
+                {n.repetidos > 0 ? ` (${n.repetidos} movimientos de la copia ya los tienes y no se repiten)` : ""}. Si algo está en los dos sitios, manda lo de la app. El saldo inicial y el tema no cambian.
+              </p>
+              <button className="btn" onClick={() => restaurar(mz.datos)}>Mezclar</button>
+            </div>
+
+            <div className="opcion" style={{ marginTop: 12 }}>
+              <b>Sustituir todo</b>
+              <p className="sub" style={{ margin: "4px 0 10px", fontSize: 13 }}>Borra lo que tienes ahora y deja exactamente lo de la copia.</p>
+              <button className="btn danger" onClick={() => (seguro ? restaurar(pend.datos) : setSeguro(true))}>{seguro ? "¿Seguro? Sustituir mis datos" : "Sustituir todo"}</button>
+            </div>
+
+            <button className="btn ghost" style={{ marginTop: 12 }} onClick={() => { setPend(null); setSeguro(false); }}>Cancelar</button>
+          </div>
+        );
+      })()}
 
       {msg && <div className="note" style={{ color: msg.ok ? "var(--good)" : "var(--bad)", marginTop: 12 }}>{msg.t}</div>}
     </>
@@ -1306,8 +1374,47 @@ function PaginaPin({ pin, setPin }) {
   );
 }
 
+function EditarRegla({ nombre, regla, onSave, onDelete, onClose }) {
+  const [tipo, setTipo] = useState(regla.accion === "ignorar" ? "gasto" : regla.tipo);
+  const [sel, setSel] = useState(regla.accion === "ignorar" ? "__ignorar" : regla.categoria);
+  const lista = tipo === "ingreso" ? INGRESO_CATS : CATS;
+  const [seguro, setSeguro] = useState(false);
+  const guardar = (e) => {
+    e.preventDefault();
+    onSave(sel === "__ignorar" ? { accion: "ignorar" } : { accion: "categoria", categoria: catValida(sel, tipo), tipo });
+  };
+  return (
+    <div className="sheet-bg" onClick={onClose}>
+      <form className="sheet" onClick={(e) => e.stopPropagation()} onSubmit={guardar}>
+        <h3 style={{ margin: "0 0 2px" }}>{nombre}</h3>
+        <div className="s" style={{ color: "var(--muted)", fontSize: 13, marginBottom: 16 }}>Qué hacer cuando aparezca en un extracto</div>
+        {regla.accion === "ignorar" && sel !== "__ignorar" && (
+          <div className="seg" style={{ marginBottom: 14 }}>
+            <button type="button" className={tipo === "gasto" ? "on" : ""} onClick={() => { setTipo("gasto"); setSel(CATS[0].n); }}>Gasto</button>
+            <button type="button" className={tipo === "ingreso" ? "on" : ""} onClick={() => { setTipo("ingreso"); setSel(INGRESO_CATS[0].n); }}>Ingreso</button>
+          </div>
+        )}
+        <div className="chips">
+          {sel !== "__ignorar" || regla.accion !== "ignorar" ? lista.map((c) => (
+            <button type="button" key={c.n} className={"chip " + (sel === c.n ? "on" : "")} onClick={() => setSel(c.n)}>{c.e} {c.nombre}</button>
+          )) : (
+            <>
+              <button type="button" className="chip" onClick={() => { setTipo("gasto"); setSel(CATS[0].n); }}>Asignar categoría de gasto…</button>
+              <button type="button" className="chip" onClick={() => { setTipo("ingreso"); setSel(INGRESO_CATS[0].n); }}>Asignar categoría de ingreso…</button>
+            </>
+          )}
+          <button type="button" className={"chip " + (sel === "__ignorar" ? "on" : "")} onClick={() => setSel("__ignorar")}>🚫 Ignorar siempre</button>
+        </div>
+        <button className="btn">Guardar</button>
+        <button type="button" className="btn danger" style={{ marginTop: 10 }} onClick={() => (seguro ? onDelete() : setSeguro(true))}>{seguro ? "¿Seguro? Borrar regla" : "Borrar regla"}</button>
+        <button type="button" className="btn ghost" style={{ marginTop: 10 }} onClick={onClose}>Cancelar</button>
+      </form>
+    </div>
+  );
+}
+
 function PaginaReglas({ reglas, setReglas, movs }) {
-  const [borrar, setBorrar] = useState(null);
+  const [editando, setEditando] = useState(null);
   const [todas, setTodas] = useState(false);
   const nombreDe = (clave) => {
     const m = movs.find((x) => x.comercio === clave);
@@ -1316,12 +1423,12 @@ function PaginaReglas({ reglas, setReglas, movs }) {
   const lista = Object.entries(reglas)
     .map(([clave, r]) => ({ clave, r, nombre: nombreDe(clave) }))
     .sort((a, b) => a.nombre.localeCompare(b.nombre, "es"));
-  const quitar = (clave) => { const n = { ...reglas }; delete n[clave]; setReglas(n); setBorrar(null); };
+  const quitar = (clave) => { const n = { ...reglas }; delete n[clave]; setReglas(n); setEditando(null); };
 
   return (
     <>
       <p className="sub" style={{ marginTop: 4 }}>
-        La app las aprende cuando marcas “Recordar” al importar un extracto o cuando corriges la categoría de un movimiento importado. Borrar una regla no toca los movimientos que ya tienes: solo hará que la próxima vez te vuelva a preguntar.
+        La app las aprende cuando marcas “Recordar” al importar un extracto o cuando corriges la categoría de un movimiento importado. Toca una para cambiarla. Cambiar o borrar una regla no toca los movimientos que ya tienes: solo afecta a los próximos extractos.
       </p>
       {lista.length === 0 ? (
         <div className="empty">Aún no hay reglas aprendidas</div>
@@ -1331,17 +1438,13 @@ function PaginaReglas({ reglas, setReglas, movs }) {
             {lista.map(({ clave, r, nombre }) => {
               const c = r.accion === "ignorar" ? null : catOf(r.categoria);
               return (
-                <div key={clave} className="row">
+                <div key={clave} className="row click" role="button" onClick={() => setEditando({ clave, r, nombre })}>
                   <div className="ico" style={{ background: c ? c.c + "26" : "#8d93b826" }}>{c ? c.e : "🚫"}</div>
                   <div className="mid">
                     <div className="t">{nombre}</div>
                     <div className="s">{c ? `${r.tipo === "ingreso" ? "Ingreso" : "Gasto"} → ${c.nombre}` : "Se ignora siempre"}</div>
                   </div>
-                  {borrar === clave ? (
-                    <button className="mini-btn bad" onClick={() => quitar(clave)}>¿Borrar?</button>
-                  ) : (
-                    <button className="mini-btn" aria-label={"Borrar regla de " + nombre} onClick={() => setBorrar(clave)}>🗑</button>
-                  )}
+                  <span style={{ color: "var(--muted)" }}>›</span>
                 </div>
               );
             })}
@@ -1357,11 +1460,19 @@ function PaginaReglas({ reglas, setReglas, movs }) {
           )}
         </>
       )}
+      {editando && (
+        <EditarRegla
+          key={editando.clave} nombre={editando.nombre} regla={editando.r}
+          onSave={(r) => { setReglas({ ...reglas, [editando.clave]: r }); setEditando(null); }}
+          onDelete={() => quitar(editando.clave)}
+          onClose={() => setEditando(null)}
+        />
+      )}
     </>
   );
 }
 
-function Ajustes({ tema, setTema, etiquetas, setEtiquetas, catsExtra, setCatsExtra, onBorrarCat, movs, datosCopia, ultimaCopia, setUltimaCopia, pin, setPin, reglas, setReglas }) {
+function Ajustes({ tema, setTema, etiquetas, setEtiquetas, catsExtra, setCatsExtra, catsBorradas, setCatsBorradas, onBorrarCat, movs, datosCopia, ultimaCopia, setUltimaCopia, pin, setPin, reglas, setReglas }) {
   const [sec, setSec] = useState(null);
   const volver = () => setSec(null);
   const temaN = (TEMAS.find((t) => t.id === tema) || TEMAS[0]).n;
@@ -1369,8 +1480,8 @@ function Ajustes({ tema, setTema, etiquetas, setEtiquetas, catsExtra, setCatsExt
 
   if (sec === "tema") return <Subpagina titulo="Tema" onBack={volver}><PaginaTema tema={tema} setTema={setTema} /></Subpagina>;
   if (sec === "etiquetas") return (
-    <Subpagina titulo="Etiquetas" onBack={volver}>
-      <PaginaEtiquetas movs={movs} etiquetas={etiquetas} setEtiquetas={setEtiquetas} catsExtra={catsExtra} setCatsExtra={setCatsExtra} onBorrarCat={onBorrarCat} />
+    <Subpagina titulo="Categorías" onBack={volver}>
+      <PaginaEtiquetas movs={movs} etiquetas={etiquetas} setEtiquetas={setEtiquetas} catsExtra={catsExtra} setCatsExtra={setCatsExtra} catsBorradas={catsBorradas} setCatsBorradas={setCatsBorradas} onBorrarCat={onBorrarCat} />
     </Subpagina>
   );
   if (sec === "copia") return <Subpagina titulo="Copia de seguridad" onBack={volver}><PaginaCopia datos={datosCopia} ultima={ultimaCopia} setUltima={setUltimaCopia} /></Subpagina>;
@@ -1380,7 +1491,7 @@ function Ajustes({ tema, setTema, etiquetas, setEtiquetas, catsExtra, setCatsExt
   const dias = ultimaCopia === null ? null : diasDesde(ultimaCopia);
   const items = [
     ["tema", "🎨", "Tema", temaN],
-    ["etiquetas", "🏷️", "Etiquetas", `${nCats} categorías`],
+    ["etiquetas", "🏷️", "Categorías", `${nCats} categorías`],
     ["reglas", "🧠", "Reglas aprendidas", `${Object.keys(reglas).length} guardadas`],
     ["copia", "💾", "Copia de seguridad", dias === null ? "Aún sin copias" : dias <= 0 ? "Última: hoy" : `Última: hace ${dias} ${dias === 1 ? "día" : "días"}`],
     ["pin", "🔒", "Código de privacidad", "Cambiar el código"],
@@ -1497,9 +1608,11 @@ export default function App() {
   const [tema, setTema] = useLocal("tema", "oscuro");
   const [etiquetas, setEtiquetas] = useLocal("etiquetas", {});
   const [catsExtra, setCatsExtra] = useLocal("catsExtra", []);
+  const [catsBorradas, setCatsBorradas] = useLocal("catsBorradas", []);
+  const [ajKey, setAjKey] = useState(0);
   const [pin, setPin] = useLocal("pin", "0000");
   const [ultimaCopia, setUltimaCopia] = useLocal("ultimaCopia", null);
-  aplicarEtiquetas(etiquetas, catsExtra);
+  aplicarEtiquetas(etiquetas, catsExtra, catsBorradas);
   useEffect(() => {
     document.documentElement.dataset.tema = tema;
     const t = TEMAS.find((x) => x.id === tema) || TEMAS[0];
@@ -1591,18 +1704,24 @@ export default function App() {
     if (liberados.size) setVistos(vistos.filter((v) => !liberados.has(v)));
   };
 
-  // al borrar una categoría propia, sus movimientos pasan a la categoría general del mismo tipo
+  // al borrar una categoría, sus movimientos pasan a la categoría general del mismo tipo
   const borrarCategoria = (id) => {
-    const extra = catsExtra.find((x) => x.n === id);
-    if (!extra) return;
-    const destino = extra.tipo === "ingreso" ? "Otros ingresos" : "Varios";
+    const tipo = catsExtra.find((x) => x.n === id)?.tipo || (BASE_INGRESO.some((b) => b.n === id) ? "ingreso" : "gasto");
+    const resto = (t) => (t === "ingreso" ? INGRESO_CATS : CATS).filter((c) => c.n !== id);
+    if (resto(tipo).length === 0) return;
+    const destino = fallbackDe(tipo, resto(tipo));
+    const destGasto = fallbackDe("gasto", resto("gasto"));
     setMovsRaw(movsRaw.map((m) => ({
       ...m,
       ...(m.categoria === id ? { categoria: destino } : {}),
-      ...(m.compensa === id ? { compensa: "Ocio" } : {}),
+      ...(m.compensa === id ? { compensa: destGasto } : {}),
     })));
     setReglas(Object.fromEntries(Object.entries(reglas).filter(([, r]) => r.categoria !== id)));
-    setCatsExtra(catsExtra.filter((x) => x.n !== id));
+    if (catsExtra.some((x) => x.n === id)) setCatsExtra(catsExtra.filter((x) => x.n !== id));
+    else {
+      setCatsBorradas([...catsBorradas, id]);
+      const et = { ...etiquetas }; delete et[id]; setEtiquetas(et);
+    }
   };
 
   const reiniciarMovimientos = () => {
@@ -1665,9 +1784,10 @@ export default function App() {
 
       {tab === "ajustes" && (
         <Ajustes
+          key={ajKey}
           tema={tema} setTema={setTema} etiquetas={etiquetas} setEtiquetas={setEtiquetas}
-          catsExtra={catsExtra} setCatsExtra={setCatsExtra} onBorrarCat={borrarCategoria} movs={movs}
-          datosCopia={{ gastos: movsRaw, inversiones, efectivoBase, reglas, vistos, etiquetas, catsExtra, tema }}
+          catsExtra={catsExtra} setCatsExtra={setCatsExtra} catsBorradas={catsBorradas} setCatsBorradas={setCatsBorradas} onBorrarCat={borrarCategoria} movs={movs}
+          datosCopia={{ gastos: movsRaw, inversiones, efectivoBase, reglas, vistos, etiquetas, catsExtra, catsBorradas, tema }}
           ultimaCopia={ultimaCopia} setUltimaCopia={setUltimaCopia} pin={pin} setPin={setPin} reglas={reglas} setReglas={setReglas}
         />
       )}
@@ -1699,7 +1819,7 @@ export default function App() {
       <div className="tabbar">
         <nav>
           {tabs.map((t) => (
-            <button key={t.id} className={tab === t.id ? "on" : ""} onClick={() => setTab(t.id)}>
+            <button key={t.id} className={tab === t.id ? "on" : ""} onClick={() => { if (t.id === "ajustes" && tab === "ajustes") setAjKey((k) => k + 1); setTab(t.id); }}>
               {t.i}
               {t.n}
             </button>
