@@ -326,3 +326,28 @@ input[type="date"]::-webkit-calendar-picker-indicator { opacity: 0.6; }
 .mini-btn.bad { background: rgba(255, 107, 129, 0.16); color: var(--bad); font-weight: 600; font-size: 13px; }
 
 .opcion { background: var(--card2); border-radius: 16px; padding: 14px; }
+
+/* ---- gráficos con eje ---- */
+.ch { display: grid; grid-template-columns: 38px 1fr; grid-template-rows: 120px 16px; column-gap: 6px; margin-top: 6px; }
+.ch .yaxis { position: relative; }
+.ch .yaxis span { position: absolute; right: 0; transform: translateY(50%); font-size: 9.5px; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ch .plot { position: relative; }
+.ch .plot u { position: absolute; left: 0; right: 0; height: 0; border-top: 1px dashed var(--line2); }
+.ch .cols { position: absolute; inset: 0; display: flex; align-items: flex-end; gap: 6px; }
+.ch.dias .cols { gap: 2px; }
+.ch .col { flex: 1 1 0; min-width: 0; height: 100%; display: flex; align-items: flex-end; justify-content: center; }
+.ch .col i { width: 100%; max-width: 26px; min-height: 3px; border-radius: 8px 8px 4px 4px; background: linear-gradient(180deg, var(--accent), #4b7bff); }
+.ch.dias .col i { max-width: 12px; border-radius: 4px 4px 2px 2px; }
+.ch .col.cur i { background: linear-gradient(180deg, var(--accent2), #4b7bff); }
+.ch .xl { grid-column: 2; display: flex; gap: 6px; }
+.ch.dias .xl { gap: 2px; }
+.ch .xl span { flex: 1 1 0; min-width: 0; display: flex; justify-content: center; align-items: flex-end; }
+.ch .xl em { font-style: normal; font-size: 10px; color: var(--muted); white-space: nowrap; width: 0; display: flex; justify-content: center; }
+.ch:not(.dias) .xl em { width: auto; }
+
+/* ---- cabecera con botón y reporte ---- */
+.head-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
+.btn-top { border: 0; background: var(--card); color: var(--text); border-radius: 999px; padding: 9px 14px; font-size: 13.5px; font-weight: 650; cursor: pointer; margin-top: 4px; white-space: nowrap; box-shadow: 0 0 0 1px var(--line2) inset; }
+.btn-top:active { opacity: 0.6; }
+.reporte { position: fixed; inset: 0; z-index: 25; background: var(--bg); overflow-y: auto; -webkit-overflow-scrolling: touch; }
+.reporte-in { max-width: 480px; margin: 0 auto; padding: calc(env(safe-area-inset-top) + 18px) 18px calc(40px + env(safe-area-inset-bottom)); }

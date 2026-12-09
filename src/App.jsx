@@ -105,6 +105,38 @@ function statsMes(gastos, y, m) {
   return { prev, media: otros.length ? otros.reduce((a, b) => a + b, 0) / otros.length : null };
 }
 
+function niceMax(v) {
+  if (v <= 0) return 10;
+  const p = 10 ** Math.floor(Math.log10(v));
+  const f = v / p;
+  return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10) * p;
+}
+const marca = (v) => (v >= 1000 ? (v / 1000).toLocaleString("es-ES", { maximumFractionDigits: 1 }) + "k" : v.toLocaleString("es-ES", { maximumFractionDigits: 1 })) + "€";
+
+// barras con eje vertical (en euros) y líneas de guía
+function BarrasEje({ valores, etiquetas, actual, dias }) {
+  const tope = niceMax(Math.max(...valores, 0));
+  const marcas = [tope, tope / 2, 0];
+  return (
+    <div className={"ch " + (dias ? "dias" : "")}>
+      <div className="yaxis">
+        {marcas.map((v) => <span key={v} style={{ bottom: `${(v / tope) * 100}%` }}>{marca(v)}</span>)}
+      </div>
+      <div className="plot">
+        {marcas.map((v) => <u key={v} style={{ bottom: `${(v / tope) * 100}%` }} />)}
+        <div className="cols">
+          {valores.map((v, i) => (
+            <div key={i} className={"col " + (actual === i ? "cur" : "")}><i style={{ height: `${(v / tope) * 100}%` }} /></div>
+          ))}
+        </div>
+      </div>
+      <div className="xl">
+        {etiquetas.map((t, i) => <span key={i}><em>{t}</em></span>)}
+      </div>
+    </div>
+  );
+}
+
 function HeroSide({ a, b }) {
   return (
     <div className="hero-side">
@@ -553,7 +585,7 @@ function Inversiones({ inversiones, setInversiones, onAnadir, onBorrar }) {
 
 /* ---------- pestaña GASTOS ---------- */
 
-function Gastos({ movs, abrir, onReset, onBorrar }) {
+function Gastos({ movs, abrir, onReset, onBorrar, onReporte }) {
   const gastos = paraAnalitica(movs);
   const now = new Date();
   const [modo, setModo] = useState("mes");
@@ -606,8 +638,13 @@ function Gastos({ movs, abrir, onReset, onBorrar }) {
 
   return (
     <div className="screen">
-      <h1>Gastos</h1>
-      <p className="sub">Cuánto gastas y en qué</p>
+      <div className="head-row">
+        <div>
+          <h1>Gastos</h1>
+          <p className="sub">Cuánto gastas y en qué</p>
+        </div>
+        <button className="btn-top" onClick={onReporte}>📊 Reporte</button>
+      </div>
 
       <div className="seg">
         <button className={modo === "mes" ? "on" : ""} onClick={() => setModo("mes")}>Mes</button>
@@ -640,32 +677,18 @@ function Gastos({ movs, abrir, onReset, onBorrar }) {
         <>
           <h2>Evolución diaria</h2>
           <div className="card">
-            <div className="bars dias">
-              {diario.map((v, i) => {
-                const d = i + 1;
-                const esHoy = `${prefijo}-${String(d).padStart(2, "0")}` === hoyKey;
-                return (
-                  <div key={d} className={"bar " + (esHoy ? "cur" : "")}>
-                    <i style={{ height: `${(v / maxDia) * 100}%` }} />
-                    <small style={{ visibility: d === 1 || d % 5 === 0 ? "visible" : "hidden" }}>{d}</small>
-                  </div>
-                );
-              })}
-            </div>
+            <BarrasEje
+              dias valores={diario}
+              etiquetas={diario.map((_, i) => (i === 0 || (i + 1) % 5 === 0 ? String(i + 1) : ""))}
+              actual={diario.findIndex((_, i) => `${prefijo}-${String(i + 1).padStart(2, "0")}` === hoyKey)}
+            />
           </div>
         </>
       ) : (
         <>
           <h2>Evolución {y}</h2>
           <div className="card">
-            <div className="bars">
-              {mensual.map((v, i) => (
-                <div key={i} className="bar">
-                  <i style={{ height: `${(v / max) * 100}%` }} />
-                  <small>{MESES[i][0].toUpperCase()}</small>
-                </div>
-              ))}
-            </div>
+            <BarrasEje valores={mensual} etiquetas={MESES.map((m) => m[0].toUpperCase())} actual={y === now.getFullYear() ? now.getMonth() : -1} />
           </div>
         </>
       )}
@@ -1004,6 +1027,131 @@ function DetalleExtracto({ it, onSave, onClose }) {
         <button className="btn" style={{ marginTop: 14 }} disabled={!valido}>Guardar</button>
         <button type="button" className="btn ghost" style={{ marginTop: 10 }} onClick={onClose}>Cancelar</button>
       </form>
+    </div>
+  );
+}
+
+/* ---------- REPORTE ---------- */
+
+const pad2 = (n) => String(n).padStart(2, "0");
+
+function Reporte({ movs, onClose }) {
+  const [per, setPer] = useState("anio"); // "anio" = este año · "ultimo" = últimos 12 meses
+  const now = new Date();
+  const y = now.getFullYear(), mNow = now.getMonth();
+  const meses = per === "anio"
+    ? Array.from({ length: mNow + 1 }, (_, i) => ({ y, m: i }))
+    : Array.from({ length: 12 }, (_, i) => { const d = new Date(y, mNow - 11 + i, 1); return { y: d.getFullYear(), m: d.getMonth() }; });
+  const keys = meses.map((k) => `${k.y}-${pad2(k.m + 1)}`);
+  const enPer = movs.filter((g) => keys.includes(g.fecha.slice(0, 7)));
+  const analitica = paraAnalitica(enPer);
+  const suma = (l) => l.reduce((a, g) => a + g.importe, 0);
+
+  const porMes = keys.map((k, i) => ({
+    etq: MESES[meses[i].m] + (per === "ultimo" ? " " + String(meses[i].y).slice(2) : ""),
+    gasto: suma(analitica.filter((g) => g.fecha.startsWith(k))),
+    ingreso: suma(enPer.filter((g) => esIngreso(g) && g.categoria !== "Bizum" && g.fecha.startsWith(k))),
+  }));
+  const totalGasto = suma(analitica);
+  const ingresosPer = enPer.filter((g) => esIngreso(g) && g.categoria !== "Bizum");
+  const totalIngresos = suma(ingresosPer);
+  const bizum = suma(enPer.filter((g) => esIngreso(g) && g.categoria === "Bizum"));
+  const invertido = suma(enPer.filter((g) => g.categoria === CAT_INVERSION.n));
+  const ahorrado = totalIngresos - totalGasto;
+  const tasa = totalIngresos > 0 ? (ahorrado / totalIngresos) * 100 : null;
+
+  const conGasto = porMes.filter((x) => x.gasto > 0.005);
+  const conIngreso = porMes.filter((x) => x.ingreso > 0.005);
+  const mediaGasto = conGasto.length ? totalGasto / conGasto.length : null;
+  const mediaIngreso = conIngreso.length ? totalIngresos / conIngreso.length : null;
+  const inicio = new Date(keys[0] + "-01T00:00:00");
+  const dias = Math.max(1, Math.floor((new Date(now.getFullYear(), now.getMonth(), now.getDate()) - inicio) / 864e5) + 1);
+  const caro = conGasto.length ? [...conGasto].sort((a, b) => b.gasto - a.gasto)[0] : null;
+  const sinActual = conGasto.length > 1 ? conGasto.slice(0, -1) : conGasto; // el mes en curso está a medias
+  const barato = sinActual.length ? [...sinActual].sort((a, b) => a.gasto - b.gasto)[0] : null;
+  const maxMes = Math.max(...porMes.map((x) => x.gasto), 1);
+
+  const porCat = sumPorCategoria(analitica);
+  const totalCat = porCat.reduce((a, d) => a + d.total, 0);
+  const ingCat = {};
+  ingresosPer.forEach((g) => (ingCat[g.categoria] = (ingCat[g.categoria] || 0) + g.importe));
+  const ingLista = Object.entries(ingCat).sort((a, b) => b[1] - a[1]);
+  const top = enPer.filter((g) => !esIngreso(g) && g.categoria !== CAT_INVERSION.n).sort((a, b) => b.importe - a.importe).slice(0, 5);
+  const etiquetaPer = per === "anio" ? `Enero – ${nombreMes(y, mNow).split(" ")[0]} ${y}` : `${nombreMes(meses[0].y, meses[0].m)} – ${nombreMes(y, mNow)}`;
+
+  return (
+    <div className="reporte">
+      <div className="reporte-in">
+        <button className="back" onClick={onClose}>‹ Cerrar</button>
+        <h1>Reporte</h1>
+        <div className="seg" style={{ marginTop: 12 }}>
+          <button className={per === "anio" ? "on" : ""} onClick={() => setPer("anio")}>Este año</button>
+          <button className={per === "ultimo" ? "on" : ""} onClick={() => setPer("ultimo")}>Último año</button>
+        </div>
+        <p className="sub" style={{ marginTop: -6 }}>{etiquetaPer}</p>
+
+        <div className="grid2" style={{ marginTop: 0 }}>
+          <div className="card stat"><div className="k">Total gastado</div><div className="v">{eur(totalGasto)}</div></div>
+          <div className="card stat"><div className="k">Total recibido</div><div className="v pos">{eur(totalIngresos)}</div></div>
+          <div className="card stat"><div className="k">Total ahorrado</div><div className={"v " + (ahorrado >= 0 ? "pos" : "neg")}>{ahorrado >= 0 ? "" : "−"}{eur(Math.abs(ahorrado))}</div></div>
+          <div className="card stat"><div className="k">Tasa de ahorro</div><div className={"v " + (tasa !== null && tasa < 0 ? "neg" : "")}>{tasa === null ? "—" : `${tasa.toFixed(0)}%`}</div></div>
+        </div>
+        <p className="sub" style={{ fontSize: 12.5, margin: "8px 4px 0" }}>Ahorrado = ingresos − gastos del periodo; incluye lo que has invertido. Los Bizum recibidos ya se han restado de los gastos.</p>
+
+        <h2>Mes a mes</h2>
+        <div className="card">
+          {porMes.map((x) => (
+            <div className="cat-bar" key={x.etq}>
+              <div className="h"><span style={{ textTransform: "capitalize" }}>{x.etq}</span><b>{eur(x.gasto)}</b></div>
+              <div className="track"><i style={{ width: `${Math.max(0, x.gasto / maxMes) * 100}%`, background: "var(--accent)" }} /></div>
+              {x.ingreso > 0.005 && <div className="s" style={{ color: "var(--muted)", fontSize: 12, marginTop: 4 }}>Ingresos: {eur(x.ingreso)}</div>}
+            </div>
+          ))}
+          <div className="kv"><span>Media al mes</span><b>{mediaGasto === null ? "—" : eur(mediaGasto)}</b></div>
+        </div>
+
+        <h2>Por categoría</h2>
+        <div className="card">
+          {porCat.length === 0 ? <div className="empty">Sin gastos en este periodo</div> : porCat.map((d) => (
+            <div className="cat-bar" key={d.n}>
+              <div className="h"><span>{catOf(d.n).e} {nCat(d.n)}</span><b>{eur(d.total)} · {((d.total / totalCat) * 100).toFixed(0)}%</b></div>
+              <div className="track"><i style={{ width: `${(d.total / totalCat) * 100}%`, background: catOf(d.n).c }} /></div>
+            </div>
+          ))}
+        </div>
+
+        <h2>Ingresos</h2>
+        <div className="card">
+          {ingLista.length === 0 && bizum === 0 ? <div className="empty">Sin ingresos en este periodo</div> : (
+            <>
+              {ingLista.map(([n, v]) => (
+                <div className="kv" key={n}><span>{catOf(n).e} {nCat(n)}</span><b className="pos">{eur(v)}</b></div>
+              ))}
+              {bizum > 0 && <div className="kv"><span>🤝 Bizum recibido <small style={{ color: "var(--muted)" }}>(compensa gastos)</small></span><b>{eur(bizum)}</b></div>}
+              <div className="kv"><span>Media de ingresos al mes</span><b>{mediaIngreso === null ? "—" : eur(mediaIngreso)}</b></div>
+            </>
+          )}
+        </div>
+
+        <h2>De un vistazo</h2>
+        <div className="card">
+          <div className="kv"><span>Gasto medio al día</span><b>{eur(totalGasto / dias)}</b></div>
+          <div className="kv"><span>Mes más caro</span><b>{caro ? `${caro.etq} · ${eur0(caro.gasto)}` : "—"}</b></div>
+          <div className="kv"><span>Mes más barato</span><b>{barato ? `${barato.etq} · ${eur0(barato.gasto)}` : "—"}</b></div>
+          <div className="kv"><span>Categoría que más pesa</span><b>{porCat[0] ? `${catOf(porCat[0].n).e} ${nCat(porCat[0].n)} · ${((porCat[0].total / totalCat) * 100).toFixed(0)}%` : "—"}</b></div>
+          <div className="kv"><span>Aportado a inversiones</span><b>{eur(invertido)}</b></div>
+          <div className="kv"><span>Movimientos registrados</span><b>{enPer.length}</b></div>
+        </div>
+
+        {top.length > 0 && (
+          <>
+            <h2>Mayores gastos</h2>
+            <div className="card" style={{ padding: "4px 16px" }}>
+              {top.map((g) => <FilaGasto key={g.id} g={g} conFecha />)}
+            </div>
+          </>
+        )}
+      </div>
     </div>
   );
 }
@@ -1415,7 +1563,9 @@ function EditarRegla({ nombre, regla, onSave, onDelete, onClose }) {
 
 function PaginaReglas({ reglas, setReglas, movs }) {
   const [editando, setEditando] = useState(null);
+  const [menu, setMenu] = useState(false);
   const [todas, setTodas] = useState(false);
+  const [seleccion, setSeleccion] = useState(null);
   const nombreDe = (clave) => {
     const m = movs.find((x) => x.comercio === clave);
     return m ? m.nota || clave : clave.charAt(0) + clave.slice(1).toLowerCase();
@@ -1438,24 +1588,50 @@ function PaginaReglas({ reglas, setReglas, movs }) {
             {lista.map(({ clave, r, nombre }) => {
               const c = r.accion === "ignorar" ? null : catOf(r.categoria);
               return (
-                <div key={clave} className="row click" role="button" onClick={() => setEditando({ clave, r, nombre })}>
+                <div key={clave} className={"row click " + (seleccion?.has(clave) ? "selec" : "")} role="button" onClick={() => {
+                  if (!seleccion) return setEditando({ clave, r, nombre });
+                  const n = new Set(seleccion); n.has(clave) ? n.delete(clave) : n.add(clave); setSeleccion(n);
+                }}>
+                  {seleccion && <div className={"cbox " + (seleccion.has(clave) ? "on" : "")}>{seleccion.has(clave) ? "✓" : ""}</div>}
                   <div className="ico" style={{ background: c ? c.c + "26" : "#8d93b826" }}>{c ? c.e : "🚫"}</div>
                   <div className="mid">
                     <div className="t">{nombre}</div>
                     <div className="s">{c ? `${r.tipo === "ingreso" ? "Ingreso" : "Gasto"} → ${c.nombre}` : "Se ignora siempre"}</div>
                   </div>
-                  <span style={{ color: "var(--muted)" }}>›</span>
+                  {!seleccion && <span style={{ color: "var(--muted)" }}>›</span>}
                 </div>
               );
             })}
           </div>
-          {!todas ? (
-            <button className="btn danger" style={{ marginTop: 16 }} onClick={() => setTodas(true)}>Borrar todas las reglas ({lista.length})</button>
-          ) : (
-            <div className="card" style={{ marginTop: 16 }}>
-              <b>¿Borrar las {lista.length} reglas?</b>
-              <button className="btn danger" style={{ marginTop: 12 }} onClick={() => { setReglas({}); setTodas(false); }}>Sí, borrar todas</button>
-              <button className="btn ghost" style={{ marginTop: 10 }} onClick={() => setTodas(false)}>Cancelar</button>
+          {!seleccion && <button className="btn danger" style={{ marginTop: 16 }} onClick={() => setMenu(true)}>🗑 Borrar reglas</button>}
+          {seleccion && (
+            <div className="selbar">
+              <span>{seleccion.size} seleccionadas</span>
+              <button className="btn ghost" onClick={() => setSeleccion(null)}>Cancelar</button>
+              <BorrarSel n={seleccion.size} onBorrar={() => {
+                const n = { ...reglas }; seleccion.forEach((k) => delete n[k]); setReglas(n); setSeleccion(null);
+              }} />
+            </div>
+          )}
+          {menu && (
+            <div className="sheet-bg" onClick={() => { setMenu(false); setTodas(false); }}>
+              <div className="sheet" onClick={(e) => e.stopPropagation()}>
+                {!todas ? (
+                  <>
+                    <h3 style={{ margin: "0 0 12px" }}>Borrar reglas</h3>
+                    <button className="btn ghost" onClick={() => { setMenu(false); setSeleccion(new Set()); }}>☑️ Elegir cuáles borrar</button>
+                    <button className="btn danger" style={{ marginTop: 10 }} onClick={() => setTodas(true)}>Borrar todas las reglas ({lista.length})</button>
+                    <button className="btn ghost" style={{ marginTop: 10 }} onClick={() => setMenu(false)}>Cancelar</button>
+                  </>
+                ) : (
+                  <>
+                    <h3 style={{ margin: "0 0 6px" }}>¿Borrar las {lista.length} reglas?</h3>
+                    <p className="sub" style={{ fontSize: 13, margin: "0 0 14px" }}>No toca los movimientos que ya tienes: la próxima vez la app volverá a preguntarte.</p>
+                    <button className="btn danger" onClick={() => { setReglas({}); setTodas(false); setMenu(false); }}>Sí, borrar todas</button>
+                    <button className="btn ghost" style={{ marginTop: 10 }} onClick={() => { setTodas(false); setMenu(false); }}>Cancelar</button>
+                  </>
+                )}
+              </div>
             </div>
           )}
         </>
@@ -1623,10 +1799,11 @@ export default function App() {
   const [visible, setVisible] = useState(false);
   const [pinCb, setPinCb] = useState(null);
   const [carteraAbierta, setCarteraAbierta] = useState(false);
+  const [reporteAbierto, setReporteAbierto] = useState(false);
 
   // el dinero vuelve a ocultarse al salir de la app
   useEffect(() => {
-    const f = () => { if (document.hidden) { setVisible(false); setCarteraAbierta(false); } };
+    const f = () => { if (document.hidden) { setVisible(false); setCarteraAbierta(false); setReporteAbierto(false); } };
     document.addEventListener("visibilitychange", f);
     return () => document.removeEventListener("visibilitychange", f);
   }, []);
@@ -1757,6 +1934,9 @@ export default function App() {
   const onCartera = () =>
     visible ? setCarteraAbierta(true) : pedirPin(() => { setVisible(true); setCarteraAbierta(true); });
 
+  const onReporte = () =>
+    visible ? setReporteAbierto(true) : pedirPin(() => { setVisible(true); setReporteAbierto(true); });
+
   const tabs = [
     { id: "inicio", n: "Inicio", i: I.home },
     { id: "gastos", n: "Gastos", i: I.list },
@@ -1780,7 +1960,7 @@ export default function App() {
         />
       )}
       {tab === "inversiones" && <Inversiones inversiones={inversiones} setInversiones={setInversiones} onAnadir={anadirInversion} onBorrar={borrarInversion} />}
-      {tab === "gastos" && <Gastos movs={movs} abrir={setAbierto} onReset={reiniciarMovimientos} onBorrar={borrarVarios} />}
+      {tab === "gastos" && <Gastos movs={movs} abrir={setAbierto} onReset={reiniciarMovimientos} onBorrar={borrarVarios} onReporte={onReporte} />}
 
       {tab === "ajustes" && (
         <Ajustes
@@ -1807,6 +1987,8 @@ export default function App() {
           onOk={() => { const f = pinCb; setPinCb(null); f(); }}
         />
       )}
+
+      {reporteAbierto && visible && <Reporte movs={movs} onClose={() => setReporteAbierto(false)} />}
 
       {carteraAbierta && visible && (
         <CarteraSheet
