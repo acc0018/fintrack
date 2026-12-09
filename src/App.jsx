@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo } from "react";
-import { procesarCSV, tipoLegible } from "./extracto.js";
+import { procesarCSV, tipoLegible, contar } from "./extracto.js";
 
 /* ---------- constantes y utilidades ---------- */
 
@@ -227,7 +227,7 @@ function DetalleGasto({ gasto, onClose, onSave, onDelete }) {
 
 /* ---------- pestaña INICIO ---------- */
 
-function Inicio({ movs, inversiones, irA, abrir, patrimonio, visible, onOjo, onCartera, pendientesN, onRevisar }) {
+function Inicio({ movs, inversiones, irA, abrir, patrimonio, visible, onOjo, onCartera }) {
   const gastos = paraAnalitica(movs);
   const now = new Date();
   const key = now.toISOString().slice(0, 7);
@@ -273,12 +273,6 @@ function Inicio({ movs, inversiones, irA, abrir, patrimonio, visible, onOjo, onC
         </div>
       </div>
 
-      {pendientesN > 0 && (
-        <button className="aviso" onClick={onRevisar}>
-          🔔 {pendientesN} {pendientesN === 1 ? "movimiento por revisar" : "movimientos por revisar"} <span>›</span>
-        </button>
-      )}
-
       <h2>Por categoría</h2>
       <div className="card">
         {porCat.length === 0 ? (
@@ -319,7 +313,7 @@ function Inicio({ movs, inversiones, irA, abrir, patrimonio, visible, onOjo, onC
 
 /* ---------- pestaña AÑADIR ---------- */
 
-function Anadir({ anadirGastos, irA, reglas, vistos, onImportar, pendientesN, onRevisar, borrador, setBorrador, abrirBorrador }) {
+function Anadir({ anadirGastos, irA, reglas, vistos, movs, borrador, setBorrador, onConfirmar, abrirItem }) {
   const [modo, setModo] = useState(borrador ? "extracto" : "manual");
   const [importe, setImporte] = useState("");
   const [categoria, setCategoria] = useState(CATS[0].n);
@@ -402,9 +396,8 @@ function Anadir({ anadirGastos, irA, reglas, vistos, onImportar, pendientesN, on
 
       {modo === "extracto" && (
         <ImportarExtracto
-          reglas={reglas} vistos={vistos} onImportar={onImportar}
-          pendientesN={pendientesN} onRevisar={onRevisar} irA={irA}
-          borrador={borrador} setBorrador={setBorrador} abrirBorrador={abrirBorrador}
+          reglas={reglas} vistos={vistos} movs={movs} borrador={borrador} setBorrador={setBorrador}
+          onConfirmar={onConfirmar} abrirItem={abrirItem} irA={irA}
         />
       )}
     </div>
@@ -512,7 +505,7 @@ function Inversiones({ inversiones, setInversiones, onAnadir, onBorrar }) {
 
 /* ---------- pestaña GASTOS ---------- */
 
-function Gastos({ movs, abrir }) {
+function Gastos({ movs, abrir, onReset }) {
   const gastos = paraAnalitica(movs);
   const now = new Date();
   const [modo, setModo] = useState("mes");
@@ -645,40 +638,89 @@ function Gastos({ movs, abrir }) {
           </div>
         </div>
       ))}
+
+      <ZonaDatos n={movs.filter((m) => !m.inversionId).length} onReset={onReset} />
+    </div>
+  );
+}
+
+function ZonaDatos({ n, onReset }) {
+  const [confirmar, setConfirmar] = useState(false);
+  return (
+    <div style={{ marginTop: 32 }}>
+      <div className="dia">Datos</div>
+      {!confirmar ? (
+        <button className="btn danger" style={{ marginTop: 8 }} onClick={() => setConfirmar(true)}>🗑 Borrar todos los movimientos</button>
+      ) : (
+        <div className="card" style={{ marginTop: 8 }}>
+          <b>¿Borrar {n} movimientos?</b>
+          <p className="sub" style={{ margin: "6px 0 14px", fontSize: 13 }}>
+            Se borra también el historial de extractos importados y el borrador en curso. Se mantienen tus inversiones (con su aportación), el saldo inicial y lo que la app ha aprendido de tus comercios.
+          </p>
+          <button className="btn danger" onClick={() => { onReset(); setConfirmar(false); }}>Sí, borrar todo</button>
+          <button className="btn ghost" style={{ marginTop: 10 }} onClick={() => setConfirmar(false)}>Cancelar</button>
+        </div>
+      )}
     </div>
   );
 }
 
 /* ---------- importar extracto ---------- */
 
-function ImportarExtracto({ reglas, vistos, onImportar, pendientesN, onRevisar, irA, borrador, setBorrador, abrirBorrador }) {
-  const res = borrador; // el borrador se guarda: si cambias de pestaña, no pierdes el progreso
-  const setRes = setBorrador;
+const ICONO_ESTADO = { inversion: "📈", duplicado: "🔁", ignorar: "🚫", duda: "❓" };
+
+function FilaExtracto({ it, onOpen }) {
+  const importar = it.estado === "importar";
+  const c = importar ? catOf(it.categoria) : null;
+  const gasto = it.importe < 0;
+  const texto = importar ? `Se importa · ${it.categoria}` : it.etiqueta || it.estado;
+  return (
+    <div className={"row click " + (importar || it.estado === "duda" ? "" : "off")} role="button" onClick={() => onOpen(it)}>
+      <div className="ico" style={{ background: importar ? c.c + "26" : it.estado === "duda" ? "#ffb34733" : "#8d93b826" }}>
+        {importar ? c.e : ICONO_ESTADO[it.estado]}
+      </div>
+      <div className="mid">
+        <div className="t">{it.nota || it.nombre}</div>
+        <div className="s">{fechaCorta(it.fecha)} · <span className={"est est-" + it.estado}>{texto}</span></div>
+      </div>
+      <div className={"amt " + (gasto ? "" : "pos")}>{gasto ? "−" : "+"}{eur(Math.abs(it.importe))}</div>
+    </div>
+  );
+}
+
+function ImportarExtracto({ reglas, vistos, movs, borrador, setBorrador, onConfirmar, abrirItem, irA }) {
   const [error, setError] = useState("");
   const [hecho, setHecho] = useState(null);
+  const [filtro, setFiltro] = useState("todos");
+  const res = borrador && borrador.items ? borrador : null; // el borrador se guarda: no pierdes el progreso al cambiar de pestaña
 
   async function elegir(e) {
     const f = e.target.files?.[0];
     e.target.value = "";
     if (!f) return;
-    setError(""); setHecho(null);
+    setError(""); setHecho(null); setFiltro("todos");
     try {
-      const r = procesarCSV(await f.text(), reglas, new Set(vistos));
+      const r = procesarCSV(await f.text(), reglas, new Set(vistos), movs);
       if (r.filas === 0) throw new Error("No he encontrado movimientos en el archivo.");
-      setRes(r);
+      setBorrador(r);
     } catch (err) {
-      setRes(null);
       setError(err.message || "No he podido leer el archivo.");
     }
   }
 
-  function confirmar() {
-    onImportar(res);
-    setHecho({ n: res.auto.length, dudas: res.dudas.length });
-    setRes(null);
-  }
+  const c = res ? contar(res.items) : null;
+  const descartados = res ? c.inversion + c.duplicado + c.ignorar : 0;
+  const lista = !res ? [] : res.items.filter((i) =>
+    filtro === "todos" ? true
+    : filtro === "decidir" ? i.estado === "duda"
+    : filtro === "importar" ? i.estado === "importar"
+    : i.estado !== "importar" && i.estado !== "duda"
+  );
 
-  const ign = res ? res.ignorados.inversion + res.ignorados.saveback + res.ignorados.regla : 0;
+  function confirmar() {
+    setHecho({ n: c.importar, descartados });
+    onConfirmar(res);
+  }
 
   return (
     <>
@@ -692,137 +734,152 @@ function ImportarExtracto({ reglas, vistos, onImportar, pendientesN, onRevisar, 
 
       {error && <div className="note" style={{ color: "var(--bad)" }}>{error}</div>}
 
-      {hecho && (
+      {hecho && !res && (
         <div className="card" style={{ marginTop: 12 }}>
-          <b>✓ Importados {hecho.n} movimientos</b>
+          <b>✓ Extracto confirmado</b>
           <p className="sub" style={{ margin: "6px 0 12px" }}>
-            {hecho.dudas > 0 ? `${hecho.dudas} están pendientes de revisar.` : "No ha quedado ninguna duda."}
+            Se han añadido {hecho.n} movimientos y se han descartado {hecho.descartados}.
           </p>
-          {hecho.dudas > 0 && <button className="btn" onClick={onRevisar}>Revisar {hecho.dudas} dudas</button>}
-          <button className="btn ghost" style={{ marginTop: 10 }} onClick={() => irA("gastos")}>Ver en Gastos</button>
+          <button className="btn" onClick={() => irA("gastos")}>Ver en Gastos</button>
         </div>
-      )}
-
-      {!res && !hecho && pendientesN > 0 && (
-        <button className="btn ghost" style={{ marginTop: 12 }} onClick={onRevisar}>🔔 Revisar {pendientesN} dudas pendientes</button>
       )}
 
       {res && (
         <>
-          <div className="grid2" style={{ marginTop: 0 }}>
-            <div className="card stat"><div className="k">Se añadirán</div><div className="v">{res.auto.length}</div></div>
-            <div className="card stat"><div className="k">Por revisar</div><div className="v">{res.dudas.length}</div></div>
-            <div className="card stat"><div className="k">Duplicados</div><div className="v">{res.duplicados}</div></div>
-            <div className="card stat"><div className="k">Ignorados</div><div className="v">{ign}</div></div>
-          </div>
-          <div className="note">
-            Se ignoran las operaciones de inversión y el saveback (las aportaciones las apuntas tú en Inversiones y se restan del efectivo). Toca un movimiento para modificarlo. Los duplicados se detectan por el identificador del banco.
+          <div className="card">
+            <b>{res.items.length} movimientos en el archivo</b>
+            <p className="sub" style={{ margin: "6px 0 0", fontSize: 13 }}>
+              Toca cualquiera para cambiar su estado o categoría. Al final, confirma y se aplica todo lo de la lista.
+            </p>
           </div>
 
-          {res.auto.length > 0 && (
-            <>
-              <h2 style={{ marginTop: 8 }}>Se añadirán</h2>
-              <div className="card" style={{ padding: "4px 16px" }}>
-                {res.auto.map((m) => <FilaGasto key={m.id} g={m} conFecha onOpen={abrirBorrador} />)}
-              </div>
-            </>
+          <div className="scroll-x" style={{ marginTop: 14 }}>
+            {[
+              ["todos", `Todos · ${res.items.length}`],
+              ["decidir", `❓ Por decidir · ${c.duda}`],
+              ["importar", `✅ Se importan · ${c.importar}`],
+              ["descartar", `🗑 Descartados · ${descartados}`],
+            ].map(([k, t]) => (
+              <button key={k} className={"chip " + (filtro === k ? "on" : "")} onClick={() => setFiltro(k)}>{t}</button>
+            ))}
+          </div>
+          {descartados > 0 && (
+            <p className="sub" style={{ fontSize: 12.5, margin: "4px 0 0" }}>
+              Descartados: {[
+                c.inversion && `${c.inversion} de inversión`,
+                c.duplicado && `${c.duplicado} duplicados`,
+                c.ignorar && `${c.ignorar} ignorados`,
+              ].filter(Boolean).join(", ")}
+            </p>
           )}
 
-          <button className="btn" style={{ marginTop: 16 }} onClick={confirmar} disabled={res.auto.length + res.dudas.length === 0}>
-            Importar {res.auto.length} movimientos{res.dudas.length > 0 ? ` y guardar ${res.dudas.length} dudas` : ""}
-          </button>
-          <button className="btn ghost" style={{ marginTop: 10 }} onClick={() => setRes(null)}>Cancelar</button>
+          <div className="card" style={{ padding: "4px 16px", marginTop: 12 }}>
+            {lista.length === 0 ? <div className="empty">No hay movimientos en este filtro</div> : lista.map((it) => <FilaExtracto key={it.id} it={it} onOpen={abrirItem} />)}
+          </div>
+
+          <div className="card" style={{ marginTop: 16 }}>
+            <b>Se añadirán {c.importar} movimientos</b>
+            <p className="sub" style={{ margin: "4px 0 0", fontSize: 13 }}>
+              {descartados} se descartan{c.duda > 0 ? ` · faltan ${c.duda} por decidir` : ""}
+            </p>
+          </div>
+          <button className="btn" style={{ marginTop: 12 }} onClick={confirmar} disabled={c.duda > 0}>Confirmar movimientos</button>
+          {c.duda > 0 && <p className="sub" style={{ textAlign: "center", fontSize: 12.5, margin: "8px 0 0" }}>Decide los {c.duda} marcados con ❓ para poder confirmar.</p>}
+          <button className="btn ghost" style={{ marginTop: 10 }} onClick={() => setBorrador(null)}>Cancelar importación</button>
         </>
       )}
     </>
   );
 }
 
-/* ---------- bandeja "por revisar" ---------- */
-
-function RevisarSheet({ sesion, pendientes, onResolver, onClose }) {
-  const [idx, setIdx] = useState(0);
+function DetalleExtracto({ it, onSave, onClose }) {
+  const gasto = it.importe < 0;
+  const lista = gasto ? CATS : INGRESO_CATS;
+  const [sel, setSel] = useState(it.estado === "importar" ? it.categoria : it.estado === "duda" ? null : "__" + it.estado);
+  const [importe, setImporte] = useState(String(Math.abs(it.importe)).replace(".", ","));
+  const [fecha, setFecha] = useState(it.fecha);
+  const [nota, setNota] = useState(it.nota || it.nombre);
+  const [compensa, setCompensa] = useState(it.compensa || "Ocio");
   const [recordar, setRecordar] = useState(true);
-  const [avanzar, setAvanzar] = useState(false);
 
-  const N = sesion.length;
-  const resuelta = (x) => !pendientes.some((p) => p.id === x.id);
-  const quedan = sesion.filter((x) => !resuelta(x)).length;
+  const esCat = !!sel && !sel.startsWith("__");
+  const n = parseFloat(String(importe).replace(",", "."));
+  const valido = !!sel && (!esCat || (n > 0 && !!fecha));
+  const AYUDA = {
+    __ignorar: "No cuenta ni como gasto ni como ingreso (por ejemplo, un traspaso entre tus propias cuentas).",
+    __inversion: "Se descarta: las aportaciones a inversión las apuntas tú en la pestaña Inversiones.",
+    __duplicado: "Se descarta: ya lo tienes apuntado.",
+  };
 
-  // tras resolver una duda, pasa a la siguiente que siga sin resolver
-  useEffect(() => {
-    if (!avanzar) return;
-    setAvanzar(false);
-    for (let k = 1; k <= N; k++) {
-      const j = (idx + k) % N;
-      if (!resuelta(sesion[j])) { setIdx(j); return; }
-    }
-  }, [pendientes]); // eslint-disable-line
-
-  if (quedan === 0) {
-    return (
-      <div className="sheet-bg" onClick={onClose}>
-        <div className="sheet" onClick={(e) => e.stopPropagation()}>
-          <h3>🎉 Todo revisado</h3>
-          <p className="sub">No queda ningún movimiento pendiente.</p>
-          <button className="btn" onClick={onClose}>Cerrar</button>
-        </div>
-      </div>
-    );
+  function guardar(e) {
+    e.preventDefault();
+    if (!valido) return;
+    let patch;
+    if (esCat) {
+      patch = {
+        estado: "importar", categoria: sel, etiqueta: undefined, importe: gasto ? -n : n, fecha,
+        nota: nota.trim() || it.nombre, compensa: !gasto && sel === "Bizum" ? compensa : undefined,
+      };
+    } else if (sel === "__ignorar") patch = { estado: "ignorar", etiqueta: "Ignorado" };
+    else if (sel === "__inversion") patch = { estado: "inversion", etiqueta: "Inversión" };
+    else patch = { estado: "duplicado", etiqueta: "Duplicado" };
+    onSave(it, patch, recordar && (esCat || sel === "__ignorar"));
   }
 
-  const it = sesion[idx];
-  const hecha = resuelta(it);
-  const esGasto = it.importe < 0;
-  const lista = esGasto ? CATS : INGRESO_CATS;
-  const elegir = (decision) => { onResolver(it, decision, recordar); setAvanzar(true); };
+  const opcion = (k, texto) => (
+    <button type="button" key={k} className={"chip " + (sel === k ? "on" : "")} onClick={() => setSel(k)}>{texto}</button>
+  );
 
   return (
     <div className="sheet-bg" onClick={onClose}>
-      <div className="sheet" onClick={(e) => e.stopPropagation()}>
-        <div className="rev-nav">
-          <button type="button" onClick={() => setIdx((idx - 1 + N) % N)} disabled={N < 2} aria-label="Anterior">‹</button>
-          <div>
-            <b>{idx + 1}/{N}</b>
-            <small>{quedan === 1 ? "1 sin resolver" : `${quedan} sin resolver`}</small>
-          </div>
-          <button type="button" onClick={() => setIdx((idx + 1) % N)} disabled={N < 2} aria-label="Siguiente">›</button>
-        </div>
+      <form className="sheet" onClick={(e) => e.stopPropagation()} onSubmit={guardar}>
+        <h3 style={{ margin: "0 0 2px" }}>{it.nombre}</h3>
+        <div className="s" style={{ color: "var(--muted)", fontSize: 13 }}>{tipoLegible(it.tipoCsv)} · {fechaLarga(it.fecha)}</div>
+        <div className={"big-num " + (gasto ? "" : "pos")}>{gasto ? "−" : "+"}{eur(Math.abs(it.importe))}</div>
 
-        <h3 style={{ margin: "14px 0 2px" }}>{it.nombre}</h3>
-        <div className="s" style={{ color: "var(--muted)", fontSize: 13 }}>
-          {tipoLegible(it.tipoCsv)} · {fechaLarga(it.fecha)}
-        </div>
-        <div className={"big-num " + (esGasto ? "" : "pos")}>{esGasto ? "−" : "+"}{eur(Math.abs(it.importe))}</div>
-
-        {hecha ? (
-          <div className="note" style={{ color: "var(--good)" }}>
-            ✓ Ya resuelta. Si quieres cambiarla, edítala desde la pestaña Gastos.
+        <div className="field"><span>¿Qué hacemos con este movimiento?</span>
+          <div className="chips" style={{ marginBottom: 0 }}>
+            {lista.map((c) => opcion(c.n, `${c.e} ${c.n}`))}
+            {opcion("__ignorar", "🚫 Ignorar")}
+            {opcion("__inversion", "📈 Inversión")}
+            {opcion("__duplicado", "🔁 Duplicado")}
           </div>
-        ) : (
+        </div>
+        {sel && AYUDA[sel] && <p className="sub" style={{ fontSize: 12.5, margin: "0 0 12px" }}>{AYUDA[sel]}</p>}
+
+        {esCat && (
           <>
-            <div className="field"><span>{esGasto ? "¿En qué categoría lo pongo?" : "¿Qué tipo de ingreso es?"}</span>
-              <div className="chips" style={{ marginBottom: 0 }}>
-                {lista.map((c) => (
-                  <button type="button" key={c.n} className="chip" onClick={() => elegir({ accion: "categoria", categoria: c.n })}>
-                    {c.e} {c.n}
-                  </button>
-                ))}
-                <button type="button" className="chip" onClick={() => elegir({ accion: "ignorar" })}>🚫 Ignorar</button>
+            {!gasto && sel === "Bizum" && (
+              <div className="field"><span>¿Qué gasto compensa?</span>
+                <div className="chips" style={{ marginBottom: 0 }}>
+                  {CATS.map((x) => (
+                    <button type="button" key={x.n} className={"chip " + (compensa === x.n ? "on" : "")} onClick={() => setCompensa(x.n)}>{x.e} {x.n}</button>
+                  ))}
+                </div>
               </div>
-            </div>
-            <p className="sub" style={{ fontSize: 12.5, margin: "0 0 12px" }}>
-              “Ignorar” no cuenta ni como gasto ni como ingreso (por ejemplo, un traspaso entre tus propias cuentas).
-            </p>
-            <label className="check">
-              <input type="checkbox" checked={recordar} onChange={(e) => setRecordar(e.target.checked)} />
-              <span>Recordar para “{it.nombre}”</span>
+            )}
+            <label className="field"><span>Importe (€)</span>
+              <input inputMode="decimal" value={importe} onChange={(e) => setImporte(e.target.value)} />
+            </label>
+            <label className="field"><span>Fecha</span>
+              <input type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} />
+            </label>
+            <label className="field"><span>Nota</span>
+              <input value={nota} onChange={(e) => setNota(e.target.value)} />
             </label>
           </>
         )}
 
-        <button type="button" className="btn ghost" style={{ marginTop: 14 }} onClick={onClose}>Seguir luego</button>
-      </div>
+        {(esCat || sel === "__ignorar") && (
+          <label className="check" style={{ marginBottom: 4 }}>
+            <input type="checkbox" checked={recordar} onChange={(e) => setRecordar(e.target.checked)} />
+            <span>Recordar para “{it.nombre}”</span>
+          </label>
+        )}
+
+        <button className="btn" style={{ marginTop: 14 }} disabled={!valido}>Guardar</button>
+        <button type="button" className="btn ghost" style={{ marginTop: 10 }} onClick={onClose}>Cancelar</button>
+      </form>
     </div>
   );
 }
@@ -910,13 +967,11 @@ export default function App() {
   const [movsRaw, setMovsRaw] = useLocal("gastos", []);
   const [inversiones, setInversiones] = useLocal("inversiones", []);
   const [efectivoBase, setEfectivoBase] = useLocal("efectivoBase", 0);
-  const [pendientes, setPendientes] = useLocal("pendientes", []);
   const [reglas, setReglas] = useLocal("reglas", {});
   const [vistos, setVistos] = useLocal("vistos", []);
-  const [revisando, setRevisando] = useState(false);
-  const [sesion, setSesion] = useState([]);
   const [borrador, setBorrador] = useLocal("borrador", null);
   const [abierto, setAbierto] = useState(null);
+  const [itemAbierto, setItemAbierto] = useState(null);
 
   const [visible, setVisible] = useState(false);
   const [pinCb, setPinCb] = useState(null);
@@ -944,56 +999,61 @@ export default function App() {
     setMovsRaw(ordenar([...conId, ...movs]));
   };
   // si corriges la categoría de un movimiento importado, la app recuerda ese comercio
-  const aprender = (g, antes) => {
+  const guardarGasto = (g) => {
+    const antes = movs.find((x) => x.id === g.id);
     if (g.comercio && antes && antes.categoria !== g.categoria) {
       setReglas({ ...reglas, [g.comercio]: { accion: "categoria", categoria: g.categoria, tipo: g.tipo } });
     }
-  };
-  const guardarGasto = (g) => {
-    if (abierto?.origen === "borrador") {
-      aprender(g, abierto.g);
-      setBorrador({ ...borrador, auto: borrador.auto.map((x) => (x.id === g.id ? g : x)) });
-    } else {
-      aprender(g, movs.find((x) => x.id === g.id));
-      if (g.inversionId) {
-        setInversiones(inversiones.map((i) => (i.id === g.inversionId ? { ...i, invertido: g.importe, fecha: g.fecha } : i)));
-      }
-      setMovsRaw(ordenar(movs.map((x) => (x.id === g.id ? g : x))));
+    if (g.inversionId) {
+      setInversiones(inversiones.map((i) => (i.id === g.inversionId ? { ...i, invertido: g.importe, fecha: g.fecha } : i)));
     }
+    setMovsRaw(ordenar(movs.map((x) => (x.id === g.id ? g : x))));
     setAbierto(null);
   };
   const borrarGasto = (id) => {
-    if (abierto?.origen === "borrador") setBorrador({ ...borrador, auto: borrador.auto.filter((x) => x.id !== id) });
-    else setMovsRaw(movs.filter((g) => g.id !== id));
+    setMovsRaw(movs.filter((g) => g.id !== id));
     setAbierto(null);
   };
-  const abrirMov = (g) => setAbierto({ g, origen: "mov" });
-  const abrirBorrador = (g) => setAbierto({ g, origen: "borrador" });
-  const abrirRevision = () => { setSesion(pendientes); setRevisando(true); };
 
-  const importar = (r) => {
-    setMovsRaw(ordenar([...r.auto, ...movs]));
-    setPendientes([...pendientes, ...r.dudas]);
-    setVistos([...vistos, ...r.ids]);
+  // ---- importación de extractos ----
+  const decidirItem = (it, patch, recordar) => {
+    const { importe, fecha, nota, ...estadoPatch } = patch;
+    let items = borrador.items.map((x) => (x.id === it.id ? { ...x, ...patch } : x));
+    if (recordar) {
+      const dir = it.importe < 0 ? "gasto" : "ingreso";
+      setReglas({
+        ...reglas,
+        [it.clave]: patch.estado === "ignorar" ? { accion: "ignorar" } : { accion: "categoria", categoria: patch.categoria, tipo: dir },
+      });
+      // lo mismo para el resto de movimientos por decidir del mismo comercio o persona
+      items = items.map((x) =>
+        x.id !== it.id && x.clave === it.clave && x.estado === "duda" && (patch.estado === "ignorar" || (x.importe < 0) === (it.importe < 0))
+          ? { ...x, ...estadoPatch, ...(estadoPatch.estado === "importar" ? { nota: x.nombre } : {}) }
+          : x
+      );
+    }
+    setBorrador({ ...borrador, items });
+    setItemAbierto(null);
   };
 
-  const resolver = (it, decision, recordar) => {
-    // con "recordar", se resuelven a la vez todos los pendientes del mismo comercio o persona
-    const mismos = recordar
-      ? pendientes.filter((p) => p.clave === it.clave && (decision.accion === "ignorar" || p.importe < 0 === it.importe < 0))
-      : [it];
-    setPendientes(pendientes.filter((p) => !mismos.some((m) => m.id === p.id)));
-    if (decision.accion === "categoria") {
-      const nuevos = mismos.map((m) => ({
-        id: "tr-" + m.id, fecha: m.fecha, importe: Math.abs(m.importe), tipo: m.importe < 0 ? "gasto" : "ingreso",
-        categoria: decision.categoria, nota: m.nombre, comercio: m.clave,
-        ...(decision.categoria === "Bizum" ? { compensa: "Ocio" } : {}),
+  const confirmarImportacion = (b) => {
+    const nuevos = b.items
+      .filter((i) => i.estado === "importar")
+      .map((i) => ({
+        id: "tr-" + i.id, fecha: i.fecha, importe: Math.abs(i.importe), tipo: i.importe < 0 ? "gasto" : "ingreso",
+        categoria: i.categoria, nota: i.nota || i.nombre, comercio: i.clave,
+        ...(i.compensa ? { compensa: i.compensa } : {}),
       }));
-      setMovsRaw(ordenar([...nuevos, ...movs]));
-      if (recordar) setReglas({ ...reglas, [it.clave]: { accion: "categoria", categoria: decision.categoria, tipo: it.importe < 0 ? "gasto" : "ingreso" } });
-    } else if (recordar) {
-      setReglas({ ...reglas, [it.clave]: { accion: "ignorar" } });
-    }
+    setMovsRaw(ordenar([...nuevos, ...movs]));
+    setVistos([...vistos, ...b.items.map((i) => i.id)]);
+    setBorrador(null);
+  };
+
+  const reiniciarMovimientos = () => {
+    setMovsRaw(movsRaw.filter((m) => m.inversionId)); // las aportaciones se borran con su inversión
+    setVistos([]);
+    setBorrador(null);
+    try { localStorage.removeItem("pendientes"); } catch {}
   };
 
   // cada inversión nueva genera un gasto de categoría "Inversión", para que el efectivo baje y el total cuadre
@@ -1033,26 +1093,26 @@ export default function App() {
     <div className="app">
       {tab === "inicio" && (
         <Inicio
-          movs={movs} inversiones={inversiones} irA={setTab} abrir={abrirMov}
+          movs={movs} inversiones={inversiones} irA={setTab} abrir={setAbierto}
           patrimonio={patrimonio} visible={visible} onOjo={onOjo} onCartera={onCartera}
-          pendientesN={pendientes.length} onRevisar={abrirRevision}
         />
       )}
       {tab === "anadir" && (
         <Anadir
-          anadirGastos={anadirGastos} irA={setTab} reglas={reglas} vistos={vistos}
-          onImportar={importar} pendientesN={pendientes.length} onRevisar={abrirRevision}
-          borrador={borrador} setBorrador={setBorrador} abrirBorrador={abrirBorrador}
+          anadirGastos={anadirGastos} irA={setTab} reglas={reglas} vistos={vistos} movs={movs}
+          borrador={borrador} setBorrador={setBorrador} onConfirmar={confirmarImportacion} abrirItem={setItemAbierto}
         />
       )}
       {tab === "inversiones" && <Inversiones inversiones={inversiones} setInversiones={setInversiones} onAnadir={anadirInversion} onBorrar={borrarInversion} />}
-      {tab === "gastos" && <Gastos movs={movs} abrir={abrirMov} />}
+      {tab === "gastos" && <Gastos movs={movs} abrir={setAbierto} onReset={reiniciarMovimientos} />}
 
       {abierto && (
-        <DetalleGasto key={abierto.g.id} gasto={abierto.g} onClose={() => setAbierto(null)} onSave={guardarGasto} onDelete={borrarGasto} />
+        <DetalleGasto key={abierto.id} gasto={abierto} onClose={() => setAbierto(null)} onSave={guardarGasto} onDelete={borrarGasto} />
       )}
 
-      {revisando && <RevisarSheet sesion={sesion} pendientes={pendientes} onResolver={resolver} onClose={() => setRevisando(false)} />}
+      {itemAbierto && (
+        <DetalleExtracto key={itemAbierto.id} it={itemAbierto} onSave={decidirItem} onClose={() => setItemAbierto(null)} />
+      )}
 
       {pinCb && (
         <PinSheet

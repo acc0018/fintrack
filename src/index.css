@@ -264,3 +264,11 @@ input[type="date"]::-webkit-calendar-picker-indicator { opacity: 0.6; }
   font-size: 22px; cursor: pointer;
 }
 .rev-nav button:disabled { opacity: 0.3; }
+
+/* ---- lista de extracto con estados ---- */
+.row.off { opacity: 0.55; }
+.est { font-weight: 600; }
+.est-importar { color: var(--good); }
+.est-duda { color: #ffb347; }
+.est-inversion { color: #4b9bff; }
+.est-duplicado, .est-ignorar { color: var(--muted); }

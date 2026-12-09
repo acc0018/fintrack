@@ -84,83 +84,91 @@ const TIPO_LEGIBLE = {
   TRANSFER_INSTANT_OUTBOUND: "Transferencia enviada",
   TRANSFER_INSTANT_INBOUND: "Transferencia recibida",
   INTEREST_PAYMENT: "Intereses",
+  BUY: "Compra de fondo",
+  BENEFITS_SAVEBACK: "Saveback",
 };
 export const tipoLegible = (t) => TIPO_LEGIBLE[t] || t;
 
-export function clasificarFila(f, reglas = {}) {
-  const id = f.transaction_id;
+// Cada fila del CSV se convierte en un "movimiento del extracto" con un estado:
+//   importar  -> se añadirá como gasto o ingreso (con su categoría)
+//   inversion -> compra de fondos o saveback: se descarta (las aportaciones las apuntas tú)
+//   duplicado -> ya importado antes o ya apuntado a mano: se descarta
+//   ignorar   -> no cuenta (por ejemplo, traspasos entre tus cuentas)
+//   duda      -> hay que decidir qué es antes de confirmar
+export function clasificarFila(f, reglas = {}, idx = 0) {
   const neto = num(f.amount) + num(f.fee) + num(f.tax); // lo que realmente se mueve en efectivo
   const fecha = f.date || (f.datetime || "").slice(0, 10);
-  const nombre = f.counterparty_name || f.name || f.description || "Sin concepto";
-  const clave = claveComercio(nombre);
+  const id = f.transaction_id || `sin-id-${idx}-${fecha}-${neto}`;
+  const nombreBruto = f.counterparty_name || f.name || f.description || "Sin concepto";
+  const clave = claveComercio(nombreBruto);
+  const nombre = bonito(nombreBruto);
+  const base = { id, fecha, importe: neto, nombre, tipoCsv: f.type, mcc: f.mcc_code || "", clave };
+  const tipo = neto < 0 ? "gasto" : "ingreso";
 
-  // inversión: las aportaciones las apuntas tú a mano
-  if (f.category === "TRADING") return { accion: "ignorar", motivo: "inversion", id };
-  if (f.type === "BENEFITS_SAVEBACK") return { accion: "ignorar", motivo: "saveback", id };
+  if (f.category === "TRADING") return { ...base, estado: "inversion", etiqueta: "Inversión" };
+  if (f.type === "BENEFITS_SAVEBACK") return { ...base, estado: "inversion", etiqueta: "Saveback" };
 
-  // intereses de la cuenta
   if (f.type === "INTEREST_PAYMENT") {
+    return { ...base, estado: "importar", categoria: "Otros ingresos", nota: "Intereses Trade Republic" };
+  }
+
+  const r = reglas[clave];
+  if (r && r.accion === "ignorar") return { ...base, estado: "ignorar", etiqueta: "Ignorado (regla)" };
+  if (r && r.accion === "categoria" && r.tipo === tipo) {
     return {
-      accion: "auto", id,
-      mov: { id: "tr-" + id, fecha, importe: Math.abs(neto), tipo: "ingreso", categoria: "Otros ingresos", nota: "Intereses Trade Republic" },
+      ...base, estado: "importar", categoria: r.categoria, nota: nombre,
+      ...(tipo === "ingreso" && r.categoria === "Bizum" ? { compensa: "Ocio" } : {}),
     };
   }
 
-  // reglas aprendidas (comercios y personas)
-  const r = reglas[clave];
-  if (r && r.accion === "ignorar") return { accion: "ignorar", motivo: "regla", id };
-  if (r && r.accion === "categoria") {
-    const tipo = neto < 0 ? "gasto" : "ingreso";
-    if (r.tipo === tipo) {
-      return {
-        accion: "auto", id,
-        mov: {
-          id: "tr-" + id, fecha, importe: Math.abs(neto), tipo, categoria: r.categoria, nota: bonito(nombre), comercio: clave,
-          ...(tipo === "ingreso" && r.categoria === "Bizum" ? { compensa: "Ocio" } : {}),
-        },
-      };
-    }
-  }
-
-  // pagos con tarjeta: categoría por código MCC
   if (f.type === "CARD_TRANSACTION" && neto < 0) {
     const cat = categoriaPorMCC(f.mcc_code);
-    if (cat) {
-      return {
-        accion: "auto", id,
-        mov: { id: "tr-" + id, fecha, importe: Math.abs(neto), tipo: "gasto", categoria: cat, nota: bonito(nombre), comercio: clave },
-      };
-    }
+    if (cat) return { ...base, estado: "importar", categoria: cat, nota: nombre };
   }
 
-  // todo lo demás, a revisar
-  return { accion: "duda", id, item: { id, fecha, importe: neto, nombre: bonito(nombre), tipoCsv: f.type, mcc: f.mcc_code || "", clave } };
+  return { ...base, estado: "duda", etiqueta: "Por decidir" };
 }
 
 /* ---------- proceso completo ---------- */
 
-export function procesarCSV(texto, reglas, vistos) {
+const esManual = (m) => !String(m.id).startsWith("tr-") && !String(m.id).startsWith("inv-");
+
+export function procesarCSV(texto, reglas, vistos, existentes = []) {
   const filas = parseCSV(texto);
   if (!filas.length || !("type" in filas[0]) || !("amount" in filas[0]) || !("transaction_id" in filas[0])) {
     throw new Error("Este archivo no parece un extracto CSV de Trade Republic.");
   }
-  const res = {
-    filas: filas.length, auto: [], dudas: [], ids: [],
-    ignorados: { inversion: 0, saveback: 0, regla: 0 }, duplicados: 0,
-  };
   const vistosAqui = new Set();
-  for (const f of filas) {
-    const id = f.transaction_id;
-    if (!id) continue;
-    if (vistos.has(id) || vistosAqui.has(id)) { res.duplicados++; continue; }
-    vistosAqui.add(id);
-    const c = clasificarFila(f, reglas);
-    res.ids.push(id);
-    if (c.accion === "ignorar") res.ignorados[c.motivo]++;
-    else if (c.accion === "auto") res.auto.push(c.mov);
-    else res.dudas.push(c.item);
-  }
-  res.auto.sort((a, b) => b.fecha.localeCompare(a.fecha));
-  res.dudas.sort((a, b) => b.fecha.localeCompare(a.fecha));
-  return res;
+  // movimientos apuntados a mano: cada uno solo puede ser "el mismo" que una fila del extracto
+  const manuales = existentes.filter(esManual).map((m) => ({ ...m, usado: false }));
+
+  const items = filas.map((f, idx) => {
+    const it = clasificarFila(f, reglas, idx);
+    if (vistos.has(it.id) || vistosAqui.has(it.id)) {
+      return { ...it, estado: "duplicado", etiqueta: "Duplicado" };
+    }
+    vistosAqui.add(it.id);
+    if (it.estado === "importar") {
+      const tipo = it.importe < 0 ? "gasto" : "ingreso";
+      const igual = manuales.find(
+        (m) => !m.usado && m.tipo === tipo && m.fecha === it.fecha && Math.abs(m.importe - Math.abs(it.importe)) < 0.005
+      );
+      if (igual) {
+        igual.usado = true;
+        return { ...it, estado: "duplicado", etiqueta: "Posible duplicado (ya lo apuntaste)" };
+      }
+    }
+    return it;
+  });
+
+  // el orden del CSV es cronológico: se muestra del más reciente al más antiguo
+  items.reverse();
+  items.sort((a, b) => b.fecha.localeCompare(a.fecha));
+  return { filas: filas.length, items };
+}
+
+export function contar(items) {
+  const c = { importar: 0, duda: 0, inversion: 0, duplicado: 0, ignorar: 0 };
+  items.forEach((i) => (c[i.estado] = (c[i.estado] || 0) + 1));
+  return c;
 }
