@@ -355,7 +355,7 @@ input[type="date"]::-webkit-calendar-picker-indicator { opacity: 0.6; }
 /* ---- transición entre pestañas ---- */
 html, body { overflow-x: hidden; }
 .pages { touch-action: pan-y; min-height: 100vh; }
-.page { will-change: transform, opacity; }
+.page { }
 .page.from-r { animation: pgR 0.24s cubic-bezier(0.2, 0.8, 0.2, 1); }
 .page.from-l { animation: pgL 0.24s cubic-bezier(0.2, 0.8, 0.2, 1); }
 @keyframes pgR { from { transform: translateX(56px); opacity: 0; } to { transform: none; opacity: 1; } }
