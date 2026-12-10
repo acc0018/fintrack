@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import { procesarCSV, tipoLegible, contar } from "./extracto.js";
 
 /* ---------- constantes y utilidades ---------- */
@@ -303,7 +303,7 @@ function DetalleGasto({ gasto, onClose, onSave, onDelete }) {
 
 /* ---------- pestaña INICIO ---------- */
 
-function Inicio({ movs, inversiones, irA, abrir, patrimonio, visible, onOjo, onCartera }) {
+function Inicio({ movs, inversiones, irA, abrir, patrimonio, visible, onOjo, onCartera, onReporte }) {
   const gastos = paraAnalitica(movs);
   const now = new Date();
   const key = now.toISOString().slice(0, 7);
@@ -323,8 +323,13 @@ function Inicio({ movs, inversiones, irA, abrir, patrimonio, visible, onOjo, onC
 
   return (
     <div className="screen">
-      <h1>Bienvenido de vuelta jefe 👋</h1>
-      <p className="sub">Tu situación a un vistazo</p>
+      <div className="head-row">
+        <div style={{ minWidth: 0 }}>
+          <h1>Bienvenido de vuelta jefe 👋</h1>
+          <p className="sub">Tu situación a un vistazo</p>
+        </div>
+        <button className="btn-top" onClick={onReporte}>📊 Reporte</button>
+      </div>
 
       <div className="hero split">
         <div>
@@ -585,7 +590,7 @@ function Inversiones({ inversiones, setInversiones, onAnadir, onBorrar }) {
 
 /* ---------- pestaña GASTOS ---------- */
 
-function Gastos({ movs, abrir, onReset, onBorrar, onReporte }) {
+function Gastos({ movs, abrir, onReset, onBorrar }) {
   const gastos = paraAnalitica(movs);
   const now = new Date();
   const [modo, setModo] = useState("mes");
@@ -638,13 +643,8 @@ function Gastos({ movs, abrir, onReset, onBorrar, onReporte }) {
 
   return (
     <div className="screen">
-      <div className="head-row">
-        <div>
-          <h1>Gastos</h1>
-          <p className="sub">Cuánto gastas y en qué</p>
-        </div>
-        <button className="btn-top" onClick={onReporte}>📊 Reporte</button>
-      </div>
+      <h1>Gastos</h1>
+      <p className="sub">Cuánto gastas y en qué</p>
 
       <div className="seg">
         <button className={modo === "mes" ? "on" : ""} onClick={() => setModo("mes")}>Mes</button>
@@ -1027,6 +1027,68 @@ function DetalleExtracto({ it, onSave, onClose }) {
         <button className="btn" style={{ marginTop: 14 }} disabled={!valido}>Guardar</button>
         <button type="button" className="btn ghost" style={{ marginTop: 10 }} onClick={onClose}>Cancelar</button>
       </form>
+    </div>
+  );
+}
+
+/* ---------- páginas con deslizamiento entre pestañas ---------- */
+
+function Paginas({ tab, orden, dir, onCambiar, children }) {
+  const ref = useRef(null);
+  const st = useRef(null);
+  const idx = orden.indexOf(tab);
+  const pagina = () => ref.current && ref.current.firstElementChild;
+
+  function down(e) {
+    // no se desliza desde listas con scroll horizontal ni campos de texto
+    if (e.touches.length !== 1 || e.target.closest(".scroll-x, input, textarea, select, .no-swipe")) { st.current = null; return; }
+    const t = e.touches[0];
+    st.current = { x: t.clientX, y: t.clientY, dx: 0, lock: null, t: Date.now() };
+  }
+  function move(e) {
+    const s = st.current;
+    if (!s) return;
+    const t = e.touches[0];
+    const dx = t.clientX - s.x, dy = t.clientY - s.y;
+    if (s.lock === null) {
+      if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+      s.lock = Math.abs(dx) > Math.abs(dy) * 1.2 ? "h" : "v";
+    }
+    if (s.lock !== "h") return;
+    s.dx = dx;
+    const el = pagina();
+    if (!el) return;
+    const hay = dx < 0 ? idx < orden.length - 1 : idx > 0;
+    const v = hay ? dx : dx * 0.2; // en los extremos "tira" con resistencia
+    el.style.transition = "none";
+    el.style.transform = `translateX(${v}px)`;
+    el.style.opacity = String(1 - Math.min(Math.abs(v) / (window.innerWidth * 1.4), 0.35));
+  }
+  function fin(cancelado) {
+    const s = st.current;
+    st.current = null;
+    if (!s || s.lock !== "h") return;
+    const el = pagina();
+    if (!el) return;
+    const w = window.innerWidth;
+    const veloz = Math.abs(s.dx) / Math.max(1, Date.now() - s.t) > 0.5 && Math.abs(s.dx) > 40;
+    const next = s.dx < 0 ? idx + 1 : idx - 1;
+    const ok = !cancelado && (Math.abs(s.dx) > w * 0.28 || veloz) && next >= 0 && next < orden.length;
+    el.style.transition = "transform .16s ease-out, opacity .16s ease-out";
+    if (ok) {
+      el.style.transform = `translateX(${s.dx < 0 ? -w * 0.5 : w * 0.5}px)`;
+      el.style.opacity = "0";
+      setTimeout(() => onCambiar(orden[next]), 140);
+    } else {
+      el.style.transform = "translateX(0)";
+      el.style.opacity = "1";
+      setTimeout(() => { el.style.transition = ""; el.style.transform = ""; el.style.opacity = ""; }, 190);
+    }
+  }
+
+  return (
+    <div ref={ref} className="pages" onTouchStart={down} onTouchMove={move} onTouchEnd={() => fin(false)} onTouchCancel={() => fin(true)}>
+      <div key={tab} className={"page " + (dir > 0 ? "from-r" : dir < 0 ? "from-l" : "")}>{children}</div>
     </div>
   );
 }
@@ -1774,6 +1836,7 @@ function CarteraSheet({ patrimonio, efectivo, invValor, base, ingresos, gastos, 
 
 export default function App() {
   const [tab, setTab] = useState("inicio");
+  const dirRef = useRef(0);
   const [movsRaw, setMovsRaw] = useLocal("gastos", []);
   const [inversiones, setInversiones] = useLocal("inversiones", []);
   const [efectivoBase, setEfectivoBase] = useLocal("efectivoBase", 0);
@@ -1937,6 +2000,10 @@ export default function App() {
   const onReporte = () =>
     visible ? setReporteAbierto(true) : pedirPin(() => { setVisible(true); setReporteAbierto(true); });
 
+  const ORDEN = ["inicio", "gastos", "inversiones", "anadir", "ajustes"];
+  // al cambiar de pestaña, la nueva entra deslizándose desde el lado que toca
+  const irTab = (id) => { dirRef.current = Math.sign(ORDEN.indexOf(id) - ORDEN.indexOf(tab)); setTab(id); };
+
   const tabs = [
     { id: "inicio", n: "Inicio", i: I.home },
     { id: "gastos", n: "Gastos", i: I.list },
@@ -1947,20 +2014,21 @@ export default function App() {
 
   return (
     <div className="app">
+      <Paginas tab={tab} orden={ORDEN} dir={dirRef.current} onCambiar={irTab}>
       {tab === "inicio" && (
         <Inicio
-          movs={movs} inversiones={inversiones} irA={setTab} abrir={setAbierto}
+          movs={movs} inversiones={inversiones} irA={irTab} abrir={setAbierto} onReporte={onReporte}
           patrimonio={patrimonio} visible={visible} onOjo={onOjo} onCartera={onCartera}
         />
       )}
       {tab === "anadir" && (
         <Anadir
-          anadirGastos={anadirGastos} irA={setTab} reglas={reglas} vistos={vistos} movs={movs}
+          anadirGastos={anadirGastos} irA={irTab} reglas={reglas} vistos={vistos} movs={movs}
           borrador={borrador} setBorrador={setBorrador} onConfirmar={confirmarImportacion} abrirItem={setItemAbierto}
         />
       )}
       {tab === "inversiones" && <Inversiones inversiones={inversiones} setInversiones={setInversiones} onAnadir={anadirInversion} onBorrar={borrarInversion} />}
-      {tab === "gastos" && <Gastos movs={movs} abrir={setAbierto} onReset={reiniciarMovimientos} onBorrar={borrarVarios} onReporte={onReporte} />}
+      {tab === "gastos" && <Gastos movs={movs} abrir={setAbierto} onReset={reiniciarMovimientos} onBorrar={borrarVarios} />}
 
       {tab === "ajustes" && (
         <Ajustes
@@ -1971,6 +2039,7 @@ export default function App() {
           ultimaCopia={ultimaCopia} setUltimaCopia={setUltimaCopia} pin={pin} setPin={setPin} reglas={reglas} setReglas={setReglas}
         />
       )}
+      </Paginas>
 
       {abierto && (
         <DetalleGasto key={abierto.id} gasto={abierto} onClose={() => setAbierto(null)} onSave={guardarGasto} onDelete={borrarGasto} />
@@ -2001,7 +2070,7 @@ export default function App() {
       <div className="tabbar">
         <nav>
           {tabs.map((t) => (
-            <button key={t.id} className={tab === t.id ? "on" : ""} onClick={() => { if (t.id === "ajustes" && tab === "ajustes") setAjKey((k) => k + 1); setTab(t.id); }}>
+            <button key={t.id} className={tab === t.id ? "on" : ""} onClick={() => { if (t.id === "ajustes" && tab === "ajustes") setAjKey((k) => k + 1); irTab(t.id); }}>
               {t.i}
               {t.n}
             </button>

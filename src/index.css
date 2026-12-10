@@ -351,3 +351,13 @@ input[type="date"]::-webkit-calendar-picker-indicator { opacity: 0.6; }
 .btn-top:active { opacity: 0.6; }
 .reporte { position: fixed; inset: 0; z-index: 25; background: var(--bg); overflow-y: auto; -webkit-overflow-scrolling: touch; }
 .reporte-in { max-width: 480px; margin: 0 auto; padding: calc(env(safe-area-inset-top) + 18px) 18px calc(40px + env(safe-area-inset-bottom)); }
+
+/* ---- transición entre pestañas ---- */
+html, body { overflow-x: hidden; }
+.pages { touch-action: pan-y; min-height: 100vh; }
+.page { will-change: transform, opacity; }
+.page.from-r { animation: pgR 0.24s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.page.from-l { animation: pgL 0.24s cubic-bezier(0.2, 0.8, 0.2, 1); }
+@keyframes pgR { from { transform: translateX(56px); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes pgL { from { transform: translateX(-56px); opacity: 0; } to { transform: none; opacity: 1; } }
+.head-row h1 { font-size: 24px; }
