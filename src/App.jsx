@@ -676,7 +676,7 @@ function Gastos({ movs, abrir, onReset, onBorrar }) {
       {modo === "mes" ? (
         <>
           <h2>Evolución diaria</h2>
-          <div className="card">
+          <div className="card graf">
             <BarrasEje
               dias valores={diario}
               etiquetas={diario.map((_, i) => (i === 0 || (i + 1) % 5 === 0 ? String(i + 1) : ""))}
@@ -687,7 +687,7 @@ function Gastos({ movs, abrir, onReset, onBorrar }) {
       ) : (
         <>
           <h2>Evolución {y}</h2>
-          <div className="card">
+          <div className="card graf">
             <BarrasEje valores={mensual} etiquetas={MESES.map((m) => m[0].toUpperCase())} actual={y === now.getFullYear() ? now.getMonth() : -1} />
           </div>
         </>
