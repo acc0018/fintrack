@@ -1031,6 +1031,66 @@ function DetalleExtracto({ it, onSave, onClose }) {
   );
 }
 
+/* ---------- ventanas emergentes: bloquear el fondo y cerrar deslizando hacia abajo ---------- */
+
+function useVentanas() {
+  useEffect(() => {
+    // mientras haya una ventana abierta, la pantalla de detrás no se mueve
+    const mo = new MutationObserver(() => {
+      document.body.classList.toggle("lock", !!document.querySelector(".sheet-bg, .reporte"));
+    });
+    mo.observe(document.body, { childList: true, subtree: true });
+
+    let g = null;
+    const down = (e) => {
+      const sheet = e.target.closest && e.target.closest(".sheet");
+      if (!sheet || e.touches.length !== 1 || e.target.closest("input, textarea, select")) { g = null; return; }
+      g = { sheet, x: e.touches[0].clientX, y: e.touches[0].clientY, t: Date.now(), dy: 0, modo: null };
+    };
+    const move = (e) => {
+      if (!g) return;
+      const dx = e.touches[0].clientX - g.x, dy = e.touches[0].clientY - g.y;
+      if (g.modo === null) {
+        if (Math.abs(dy) < 6 && Math.abs(dx) < 6) return;
+        // solo arrastra la ventana si tiras hacia abajo estando arriba del todo en su contenido
+        g.modo = dy > 0 && g.sheet.scrollTop <= 0 && Math.abs(dy) > Math.abs(dx) ? "arrastrar" : "scroll";
+      }
+      if (g.modo !== "arrastrar") return;
+      e.preventDefault();
+      g.dy = Math.max(0, dy);
+      g.sheet.style.transition = "none";
+      g.sheet.style.transform = `translateY(${g.dy}px)`;
+    };
+    const fin = (cancelado) => {
+      if (!g || g.modo !== "arrastrar") { g = null; return; }
+      const { sheet, dy, t } = g;
+      g = null;
+      const cierra = !cancelado && (dy > 110 || (dy > 50 && dy / Math.max(1, Date.now() - t) > 0.6));
+      sheet.style.transition = "transform .18s ease-out";
+      if (cierra) {
+        sheet.style.transform = "translateY(100%)";
+        // equivale a tocar fuera de la ventana: se cierra sin guardar nada
+        setTimeout(() => { const bg = sheet.closest(".sheet-bg"); if (bg) bg.click(); }, 170);
+      } else {
+        sheet.style.transform = "translateY(0)";
+        setTimeout(() => { sheet.style.transition = ""; sheet.style.transform = ""; }, 200);
+      }
+    };
+    const end = () => fin(false), cancel = () => fin(true);
+    document.addEventListener("touchstart", down, { passive: true });
+    document.addEventListener("touchmove", move, { passive: false });
+    document.addEventListener("touchend", end);
+    document.addEventListener("touchcancel", cancel);
+    return () => {
+      mo.disconnect();
+      document.removeEventListener("touchstart", down);
+      document.removeEventListener("touchmove", move);
+      document.removeEventListener("touchend", end);
+      document.removeEventListener("touchcancel", cancel);
+    };
+  }, []);
+}
+
 /* ---------- páginas con deslizamiento entre pestañas ---------- */
 
 function Paginas({ tab, orden, dir, onCambiar, children }) {
@@ -1844,6 +1904,7 @@ export default function App() {
   const [vistos, setVistos] = useLocal("vistos", []);
   const [borrador, setBorrador] = useLocal("borrador", null);
   const [abierto, setAbierto] = useState(null);
+  useVentanas();
   const [tema, setTema] = useLocal("tema", "oscuro");
   const [etiquetas, setEtiquetas] = useLocal("etiquetas", {});
   const [catsExtra, setCatsExtra] = useLocal("catsExtra", []);
