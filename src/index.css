@@ -370,3 +370,74 @@ body.lock { overflow: hidden; }
 .reporte { overscroll-behavior: contain; }
 
 .card.graf { padding: 16px 12px 12px 8px; }
+
+/* ================= Ajustes de pulido (directrices Apple) ================= */
+
+/* respuesta inmediata: el feedback ocurre al tocar, no al soltar; sin el retardo de 300 ms */
+body { touch-action: manipulation; }
+.btn, .btn-top, .chip, .seg button, .tabbar button, .mini-btn, .nav-m button, .tema, .back, .eye, .keypad button {
+  transition: transform 0.12s ease-out, opacity 0.12s ease-out, background-color 0.15s;
+}
+.btn:active:not(:disabled), .btn-top:active, .tema:active, .keypad button:active { transform: scale(0.97); }
+.chip:active, .seg button:active, .nav-m button:active, .mini-btn:active { transform: scale(0.95); }
+.tabbar button:active { transform: scale(0.92); }
+.row.click:active { background: color-mix(in srgb, var(--text) 7%, transparent); }
+
+/* zonas táctiles de al menos 44 pt */
+.chip { min-height: 40px; display: inline-flex; align-items: center; }
+.seg button { min-height: 44px; }
+.back { min-height: 44px; padding: 10px 14px 10px 0; display: inline-flex; align-items: center; }
+.mini-btn { min-width: 44px; min-height: 40px; }
+.btn-top { min-height: 40px; }
+.nav-m button { width: 44px; height: 44px; }
+.eye { top: 2px; right: 2px; padding: 12px; }
+
+/* tipografía: seguimiento ajustado en tamaños grandes, algo más abierto en los pequeños */
+h1 { letter-spacing: -0.02em; }
+.stat .k, .hero .label, .dia, .field span, .tema { letter-spacing: 0.01em; }
+.kv b, .amt, .stat .v { font-variant-numeric: tabular-nums; }
+
+/* materiales: la barra inferior es translúcida y el contenido pasa por debajo */
+.tabbar nav { backdrop-filter: blur(22px) saturate(180%); -webkit-backdrop-filter: blur(22px) saturate(180%); background: color-mix(in srgb, var(--bar) 78%, transparent); }
+.sheet-bg { background: rgba(5, 6, 15, var(--scrim, 0.6)); backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px); animation: scrim 0.25s ease; }
+@keyframes scrim { from { opacity: 0; } to { opacity: 1; } }
+/* la ventana sube desde abajo, igual que baja al cerrarla */
+.sheet { animation: sheetUp 0.42s cubic-bezier(0.32, 0.72, 0, 1); }
+@keyframes sheetUp { from { transform: translateY(100%); } to { transform: none; } }
+/* el reporte entra desde la derecha y se cierra hacia un lado */
+.reporte { animation: reporteIn 0.38s cubic-bezier(0.32, 0.72, 0, 1); }
+@keyframes reporteIn { from { transform: translateX(40%); opacity: 0; } to { transform: none; opacity: 1; } }
+.reporte-top {
+  position: sticky; top: 0; z-index: 3; max-width: 480px; margin: 0 auto;
+  padding: calc(env(safe-area-inset-top) + 4px) 18px 0;
+  background: color-mix(in srgb, var(--bg) 72%, transparent);
+  backdrop-filter: blur(20px) saturate(180%); -webkit-backdrop-filter: blur(20px) saturate(180%);
+}
+.reporte-in { padding-top: 0; }
+
+/* aviso con "Deshacer" */
+.toast {
+  position: fixed; left: 50%; bottom: calc(92px + env(safe-area-inset-bottom)); z-index: 15; transform: translateX(-50%);
+  display: flex; align-items: center; gap: 16px; padding: 12px 14px 12px 18px; border-radius: 18px;
+  width: min(440px, calc(100% - 28px)); justify-content: space-between; font-size: 14.5px; font-weight: 550;
+  background: color-mix(in srgb, var(--card) 82%, transparent); border: 1px solid var(--line2);
+  backdrop-filter: blur(22px) saturate(180%); -webkit-backdrop-filter: blur(22px) saturate(180%);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3); animation: toastIn 0.4s cubic-bezier(0.32, 0.72, 0, 1);
+}
+.toast button { border: 0; background: none; color: var(--accent2); font-size: 15px; font-weight: 700; padding: 8px 6px; min-height: 40px; cursor: pointer; }
+@keyframes toastIn { from { transform: translate(-50%, 24px); opacity: 0; } to { transform: translate(-50%, 0); opacity: 1; } }
+
+/* accesibilidad: movimiento, transparencia y contraste */
+@media (prefers-reduced-motion: reduce) {
+  .page.from-r, .page.from-l, .screen, .sheet, .reporte, .toast { animation: aparecer 0.2s ease !important; }
+  .btn:active, .chip:active, .tabbar button:active { transform: none !important; }
+}
+@keyframes aparecer { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-transparency: reduce) {
+  .tabbar nav, .toast, .reporte-top { backdrop-filter: none; -webkit-backdrop-filter: none; background: var(--card); }
+  .sheet-bg { backdrop-filter: none; -webkit-backdrop-filter: none; }
+}
+@media (prefers-contrast: more) {
+  :root, [data-tema] { --line: rgba(128, 128, 128, 0.5); --line2: rgba(128, 128, 128, 0.7); --muted: color-mix(in srgb, var(--text) 75%, var(--bg)); }
+  .card { border: 1px solid var(--line2); }
+}

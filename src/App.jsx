@@ -1031,7 +1031,45 @@ function DetalleExtracto({ it, onSave, onClose }) {
   );
 }
 
-/* ---------- ventanas emergentes: bloquear el fondo y cerrar deslizando hacia abajo ---------- */
+/* ---------- física de los gestos: resortes, velocidad y proyección ---------- */
+
+const reducido = () => typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+// Resorte críticamente amortiguado (sin rebote) que arranca con la velocidad del dedo (px/s).
+// "response" = lo rápido que llega al destino, en segundos. Devuelve una función para cancelarlo.
+function resorte({ desde, hasta, vel = 0, response = 0.35, frame, fin }) {
+  if (reducido()) { frame(hasta); if (fin) fin(); return () => {}; }
+  const w = (2 * Math.PI) / response;
+  const x0 = desde - hasta;
+  let raf, t0 = null;
+  const paso = (ts) => {
+    if (t0 === null) t0 = ts;
+    const t = (ts - t0) / 1000;
+    const x = (x0 + (vel + w * x0) * t) * Math.exp(-w * t);
+    if (t > 0.04 && Math.abs(x) < 0.4) { frame(hasta); if (fin) fin(); return; }
+    frame(hasta + x);
+    raf = requestAnimationFrame(paso);
+  };
+  raf = requestAnimationFrame(paso);
+  return () => cancelAnimationFrame(raf);
+}
+
+// velocidad (px/s) a partir de las últimas posiciones del dedo
+function velocidad(hist) {
+  if (hist.length < 2) return 0;
+  const b = hist[hist.length - 1];
+  let a = hist[0];
+  for (const h of hist) if (b.t - h.t <= 100) { a = h; break; }
+  return b.t === a.t ? 0 : ((b.v - a.v) / (b.t - a.t)) * 1000;
+}
+
+// hasta dónde llegaría el gesto si lo soltaras con esa velocidad (como la inercia del scroll)
+const proyecta = (v, d = 0.99) => ((v / 1000) * d) / (1 - d);
+
+// resistencia progresiva en los bordes: cuanto más tiras, menos sigue
+const gomaElastica = (x, dim, c = 0.55) => (x * dim * c) / (dim + c * Math.abs(x));
+
+/* ---------- ventanas emergentes: fondo bloqueado y cierre deslizando hacia abajo ---------- */
 
 function useVentanas() {
   useEffect(() => {
@@ -1042,21 +1080,42 @@ function useVentanas() {
     mo.observe(document.body, { childList: true, subtree: true });
 
     let g = null;
+    const poner = (sheet, y) => {
+      sheet.__x = y;
+      sheet.style.transform = `translateY(${y}px)`;
+      const bg = sheet.closest(".sheet-bg");
+      // al bajar la ventana, el fondo oscuro se aclara con ella
+      if (bg) bg.style.setProperty("--scrim", String(0.6 * (1 - Math.min(Math.max(y, 0) / (sheet.offsetHeight || 400), 1))));
+    };
+    const limpiar = (sheet) => {
+      sheet.__x = 0; sheet.__cancel = null; sheet.style.transform = ""; sheet.style.transition = "";
+      const bg = sheet.closest(".sheet-bg"); if (bg) bg.style.removeProperty("--scrim");
+    };
+
     const down = (e) => {
       const el = e.target.closest ? e.target : null;
       const sheet = el && el.closest(".sheet");
       const scroller = el && el.closest(".sheet, .reporte");
+      const t0 = e.touches[0];
       g = {
         sheet, scroller, modal: !!document.querySelector(".sheet-bg, .reporte"),
         drag: !!sheet && e.touches.length === 1 && !el.closest("input, textarea, select"),
-        x: e.touches[0].clientX, y: e.touches[0].clientY, ly: e.touches[0].clientY, t: Date.now(), dy: 0, modo: null,
+        x: t0.clientX, y: t0.clientY, ly: t0.clientY, base: 0, y_: 0, modo: null, hist: [{ t: Date.now(), v: t0.clientY }],
       };
+      // si la ventana aún se estaba moviendo, se agarra desde donde está en pantalla
+      if (sheet && sheet.__cancel) {
+        sheet.__cancel(); sheet.__cancel = null;
+        g.base = sheet.__x || 0;
+        if (g.drag) g.modo = "arrastrar";
+      }
     };
     const move = (e) => {
       if (!g || !g.modal) return;
       const tt = e.touches[0];
       const dx = tt.clientX - g.x, dy = tt.clientY - g.y, paso = tt.clientY - g.ly;
       g.ly = tt.clientY;
+      g.hist.push({ t: Date.now(), v: tt.clientY });
+      if (g.hist.length > 8) g.hist.shift();
       // un gesto que empieza fuera de la ventana (en el fondo) nunca debe mover lo que hay detrás
       if (!g.scroller) { e.preventDefault(); return; }
       if (g.modo === null) {
@@ -1065,9 +1124,10 @@ function useVentanas() {
       }
       if (g.modo === "arrastrar") {
         e.preventDefault();
-        g.dy = Math.max(0, dy);
+        const y = g.base + dy;
+        g.y_ = y < 0 ? -gomaElastica(-y, 320, 0.4) : y;
         g.sheet.style.transition = "none";
-        g.sheet.style.transform = `translateY(${g.dy}px)`;
+        poner(g.sheet, g.y_);
         return;
       }
       // scroll dentro de la ventana: si no hay más recorrido, el gesto no pasa a la pantalla de detrás
@@ -1080,17 +1140,20 @@ function useVentanas() {
     };
     const fin = (cancelado) => {
       if (!g || g.modo !== "arrastrar") { g = null; return; }
-      const { sheet, dy, t } = g;
+      const { sheet, hist } = g;
+      const y = g.y_;
       g = null;
-      const cierra = !cancelado && (dy > 110 || (dy > 50 && dy / Math.max(1, Date.now() - t) > 0.6));
-      sheet.style.transition = "transform .18s ease-out";
+      const v = velocidad(hist);
+      // decide por dónde terminaría el gesto, no por dónde lo has soltado
+      const cierra = !cancelado && y > 12 && y + proyecta(v) > 150;
       if (cierra) {
-        sheet.style.transform = "translateY(100%)";
-        // equivale a tocar fuera de la ventana: se cierra sin guardar nada
-        setTimeout(() => { const bg = sheet.closest(".sheet-bg"); if (bg) bg.click(); }, 170);
+        sheet.__cancel = resorte({
+          desde: y, hasta: sheet.offsetHeight + 30, vel: Math.max(v, 0), response: 0.3,
+          frame: (p) => poner(sheet, p),
+          fin: () => { const bg = sheet.closest(".sheet-bg"); if (bg) bg.click(); sheet.__cancel = null; },
+        });
       } else {
-        sheet.style.transform = "translateY(0)";
-        setTimeout(() => { sheet.style.transition = ""; sheet.style.transform = ""; }, 200);
+        sheet.__cancel = resorte({ desde: y, hasta: 0, vel: v, response: 0.38, frame: (p) => poner(sheet, p), fin: () => limpiar(sheet) });
       }
     };
     const end = () => fin(false), cancel = () => fin(true);
@@ -1113,33 +1176,47 @@ function useVentanas() {
 function Paginas({ tab, orden, dir, onCambiar, atras, children }) {
   const ref = useRef(null);
   const st = useRef(null);
+  const anim = useRef({ cancel: null, x: 0 });
   const idx = orden.indexOf(tab);
   const pagina = () => ref.current && ref.current.firstElementChild;
+
+  const poner = (el, x) => {
+    anim.current.x = x;
+    el.style.transform = `translateX(${x}px)`;
+    el.style.opacity = String(1 - Math.min(Math.abs(x) / (window.innerWidth * 1.4), 0.4));
+  };
+  const limpiar = (el) => { anim.current.x = 0; anim.current.cancel = null; el.style.transform = ""; el.style.opacity = ""; };
 
   function down(e) {
     // no se desliza desde listas con scroll horizontal ni campos de texto
     if (e.touches.length !== 1 || e.target.closest(".scroll-x, input, textarea, select, .no-swipe")) { st.current = null; return; }
     const t = e.touches[0];
-    st.current = { x: t.clientX, y: t.clientY, dx: 0, lock: null, t: Date.now() };
+    st.current = { x: t.clientX, y: t.clientY, dx: 0, lock: null, base: 0, hist: [{ t: Date.now(), v: t.clientX }] };
+    // si la página aún se estaba moviendo, se agarra desde donde está
+    if (anim.current.cancel) {
+      anim.current.cancel(); anim.current.cancel = null;
+      st.current.base = anim.current.x; st.current.lock = "h";
+    }
   }
   function move(e) {
     const s = st.current;
     if (!s) return;
     const t = e.touches[0];
     const dx = t.clientX - s.x, dy = t.clientY - s.y;
+    s.hist.push({ t: Date.now(), v: t.clientX });
+    if (s.hist.length > 8) s.hist.shift();
     if (s.lock === null) {
       if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
       s.lock = Math.abs(dx) > Math.abs(dy) * 1.2 ? "h" : "v";
     }
     if (s.lock !== "h") return;
-    s.dx = dx;
     const el = pagina();
     if (!el) return;
-    const hay = atras ? true : dx < 0 ? idx < orden.length - 1 : idx > 0;
-    const v = hay ? dx : dx * 0.2; // en los extremos "tira" con resistencia
+    const x = s.base + dx;
+    s.dx = x;
+    const hay = atras || (x < 0 ? idx < orden.length - 1 : idx > 0);
     el.style.transition = "none";
-    el.style.transform = `translateX(${v}px)`;
-    el.style.opacity = String(1 - Math.min(Math.abs(v) / (window.innerWidth * 1.4), 0.35));
+    poner(el, hay ? x : gomaElastica(x, window.innerWidth, 0.35)); // en los extremos "tira" con resistencia
   }
   function fin(cancelado) {
     const s = st.current;
@@ -1148,21 +1225,22 @@ function Paginas({ tab, orden, dir, onCambiar, atras, children }) {
     const el = pagina();
     if (!el) return;
     const w = window.innerWidth;
-    const veloz = Math.abs(s.dx) / Math.max(1, Date.now() - s.t) > 0.5 && Math.abs(s.dx) > 40;
-    const next = s.dx < 0 ? idx + 1 : idx - 1;
-    const ok = !cancelado && (Math.abs(s.dx) > w * 0.28 || veloz) && (atras || (next >= 0 && next < orden.length));
-    el.style.transition = "transform .16s ease-out, opacity .16s ease-out";
+    const v = velocidad(s.hist);
+    const x = anim.current.x;
+    const destino = x + proyecta(v); // dónde acabaría con la inercia
+    const next = destino < 0 ? idx + 1 : idx - 1;
+    const ok = !cancelado && Math.abs(destino) > w * 0.3 && Math.abs(x) > 12 && (atras || (next >= 0 && next < orden.length));
     if (ok) {
-      el.style.transform = `translateX(${s.dx < 0 ? -w * 0.5 : w * 0.5}px)`;
-      el.style.opacity = "0";
-      setTimeout(() => {
-        if (atras) { atras(); el.style.transition = ""; el.style.transform = ""; el.style.opacity = ""; }
-        else onCambiar(orden[next]);
-      }, 140);
+      const sign = destino < 0 ? -1 : 1;
+      anim.current.cancel = resorte({
+        desde: x, hasta: sign * w * 0.45, vel: v, response: 0.24, frame: (p) => poner(el, p),
+        fin: () => {
+          anim.current.cancel = null; anim.current.x = 0;
+          if (atras) { atras(); limpiar(el); } else onCambiar(orden[next]);
+        },
+      });
     } else {
-      el.style.transform = "translateX(0)";
-      el.style.opacity = "1";
-      setTimeout(() => { el.style.transition = ""; el.style.transform = ""; el.style.opacity = ""; }, 190);
+      anim.current.cancel = resorte({ desde: x, hasta: 0, vel: v, response: 0.35, frame: (p) => poner(el, p), fin: () => limpiar(el) });
     }
   }
 
@@ -1182,23 +1260,31 @@ function Reporte({ movs, onClose }) {
   const refR = useRef(null);
   const gR = useRef(null);
   // deslizar hacia un lado (izquierda o derecha) cierra el reporte, como el botón "Cerrar"
-  const tDown = (e) => { const t = e.touches[0]; gR.current = e.touches.length === 1 ? { x: t.clientX, y: t.clientY, dx: 0, lock: null, t: Date.now() } : null; };
+  const aR = useRef({ cancel: null, x: 0 });
+  const ponerR = (x) => { aR.current.x = x; refR.current.style.transform = `translateX(${x}px)`; };
+  const tDown = (e) => {
+    const t = e.touches[0];
+    gR.current = e.touches.length === 1 ? { x: t.clientX, y: t.clientY, dx: 0, lock: null, base: 0, hist: [{ t: Date.now(), v: t.clientX }] } : null;
+    if (gR.current && aR.current.cancel) { aR.current.cancel(); aR.current.cancel = null; gR.current.base = aR.current.x; gR.current.lock = "h"; }
+  };
   const tMove = (e) => {
     const g = gR.current; if (!g) return;
     const t = e.touches[0], dx = t.clientX - g.x, dy = t.clientY - g.y;
+    g.hist.push({ t: Date.now(), v: t.clientX }); if (g.hist.length > 8) g.hist.shift();
     if (g.lock === null) { if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return; g.lock = Math.abs(dx) > Math.abs(dy) * 1.2 ? "h" : "v"; }
     if (g.lock !== "h") return;
-    g.dx = dx;
-    const el = refR.current; el.style.transition = "none"; el.style.transform = `translateX(${dx}px)`;
+    ponerR(g.base + dx);
   };
   const tFin = (cancel) => {
     const g = gR.current; gR.current = null;
     if (!g || g.lock !== "h") return;
-    const el = refR.current, w = window.innerWidth;
-    const ok = !cancel && (Math.abs(g.dx) > w * 0.28 || (Math.abs(g.dx) / Math.max(1, Date.now() - g.t) > 0.5 && Math.abs(g.dx) > 40));
-    el.style.transition = "transform .16s ease-out";
-    if (ok) { el.style.transform = `translateX(${g.dx < 0 ? -w : w}px)`; setTimeout(onClose, 150); }
-    else { el.style.transform = "translateX(0)"; setTimeout(() => { el.style.transition = ""; el.style.transform = ""; }, 180); }
+    const w = window.innerWidth, v = velocidad(g.hist), x = aR.current.x;
+    const destino = x + proyecta(v);
+    if (!cancel && Math.abs(destino) > w * 0.3 && Math.abs(x) > 12) {
+      aR.current.cancel = resorte({ desde: x, hasta: (destino < 0 ? -1 : 1) * w, vel: v, response: 0.26, frame: ponerR, fin: onClose });
+    } else {
+      aR.current.cancel = resorte({ desde: x, hasta: 0, vel: v, response: 0.35, frame: ponerR, fin: () => { refR.current.style.transform = ""; } });
+    }
   };
   const now = new Date();
   const y = now.getFullYear(), mNow = now.getMonth();
@@ -1244,8 +1330,8 @@ function Reporte({ movs, onClose }) {
 
   return (
     <div className="reporte" ref={refR} onTouchStart={tDown} onTouchMove={tMove} onTouchEnd={() => tFin(false)} onTouchCancel={() => tFin(true)}>
+      <div className="reporte-top"><button className="back" onClick={onClose}>‹ Cerrar</button></div>
       <div className="reporte-in">
-        <button className="back" onClick={onClose}>‹ Cerrar</button>
         <h1>Reporte</h1>
         <div className="seg" style={{ marginTop: 12 }}>
           <button className={per === "anio" ? "on" : ""} onClick={() => setPer("anio")}>Este año</button>
@@ -1950,6 +2036,14 @@ export default function App() {
   const [catsExtra, setCatsExtra] = useLocal("catsExtra", []);
   const [catsBorradas, setCatsBorradas] = useLocal("catsBorradas", []);
   const [ajKey, setAjKey] = useState(0);
+  const [toast, setToast] = useState(null);
+  const toastT = useRef(null);
+  // tras borrar, durante unos segundos se puede deshacer
+  const avisar = (texto, deshacer) => {
+    clearTimeout(toastT.current);
+    setToast({ texto, deshacer, id: Date.now() });
+    toastT.current = setTimeout(() => setToast(null), 6000);
+  };
   const [ajSec, setAjSec] = useState(null);
   const [pin, setPin] = useLocal("pin", "0000");
   const [ultimaCopia, setUltimaCopia] = useLocal("ultimaCopia", null);
@@ -2000,8 +2094,10 @@ export default function App() {
     setAbierto(null);
   };
   const borrarGasto = (id) => {
+    const antes = movsRaw;
     setMovsRaw(movs.filter((g) => g.id !== id));
     setAbierto(null);
+    avisar("Movimiento borrado", () => setMovsRaw(antes));
   };
 
   // ---- importación de extractos ----
@@ -2041,6 +2137,8 @@ export default function App() {
   // al borrar movimientos importados se libera su id, para poder volver a importarlos
   const borrarVarios = (ids) => {
     const set = new Set(ids);
+    const antesM = movsRaw, antesV = vistos;
+    avisar(`${ids.length} ${ids.length === 1 ? "movimiento borrado" : "movimientos borrados"}`, () => { setMovsRaw(antesM); setVistos(antesV); });
     setMovsRaw(movsRaw.filter((m) => !set.has(m.id)));
     const liberados = new Set(ids.filter((id) => String(id).startsWith("tr-")).map((id) => String(id).slice(3)));
     if (liberados.size) setVistos(vistos.filter((v) => !liberados.has(v)));
@@ -2067,6 +2165,8 @@ export default function App() {
   };
 
   const reiniciarMovimientos = () => {
+    const antesM = movsRaw, antesV = vistos, antesB = borrador;
+    avisar("Todos los movimientos borrados", () => { setMovsRaw(antesM); setVistos(antesV); setBorrador(antesB); });
     setMovsRaw(movsRaw.filter((m) => m.inversionId)); // las aportaciones se borran con su inversión
     setVistos([]);
     setBorrador(null);
@@ -2157,6 +2257,13 @@ export default function App() {
           onClose={() => setPinCb(null)}
           onOk={() => { const f = pinCb; setPinCb(null); f(); }}
         />
+      )}
+
+      {toast && (
+        <div className="toast" key={toast.id} role="status">
+          <span>{toast.texto}</span>
+          <button onClick={() => { toast.deshacer(); clearTimeout(toastT.current); setToast(null); }}>Deshacer</button>
+        </div>
       )}
 
       {reporteAbierto && visible && <Reporte movs={movs} onClose={() => setReporteAbierto(false)} />}
