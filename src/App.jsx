@@ -1037,7 +1037,7 @@ const reducido = () => typeof matchMedia !== "undefined" && matchMedia("(prefers
 
 // Resorte críticamente amortiguado (sin rebote) que arranca con la velocidad del dedo (px/s).
 // "response" = lo rápido que llega al destino, en segundos. Devuelve una función para cancelarlo.
-function resorte({ desde, hasta, vel = 0, response = 0.35, frame, fin }) {
+function resorte({ desde, hasta, vel = 0, response = 0.35, frame, fin, corta }) {
   if (reducido()) { frame(hasta); if (fin) fin(); return () => {}; }
   const w = (2 * Math.PI) / response;
   const x0 = desde - hasta;
@@ -1046,7 +1046,7 @@ function resorte({ desde, hasta, vel = 0, response = 0.35, frame, fin }) {
     if (t0 === null) t0 = ts;
     const t = (ts - t0) / 1000;
     const x = (x0 + (vel + w * x0) * t) * Math.exp(-w * t);
-    if (t > 0.04 && Math.abs(x) < 0.4) { frame(hasta); if (fin) fin(); return; }
+    if ((t > 0.04 && Math.abs(x) < 0.4) || (corta && corta(hasta + x))) { frame(hasta); if (fin) fin(); return; }
     frame(hasta + x);
     raf = requestAnimationFrame(paso);
   };
@@ -1148,7 +1148,8 @@ function useVentanas() {
       const cierra = !cancelado && y > 12 && y + proyecta(v) > 150;
       if (cierra) {
         sheet.__cancel = resorte({
-          desde: y, hasta: sheet.offsetHeight + 30, vel: Math.max(v, 0), response: 0.3,
+          desde: y, hasta: sheet.offsetHeight + 30, vel: Math.max(v, 0), response: 0.26,
+          corta: (p) => p >= sheet.offsetHeight,
           frame: (p) => poner(sheet, p),
           fin: () => { const bg = sheet.closest(".sheet-bg"); if (bg) bg.click(); sheet.__cancel = null; },
         });
@@ -1231,14 +1232,14 @@ function Paginas({ tab, orden, dir, onCambiar, atras, children }) {
     const next = destino < 0 ? idx + 1 : idx - 1;
     const ok = !cancelado && Math.abs(destino) > w * 0.3 && Math.abs(x) > 12 && (atras || (next >= 0 && next < orden.length));
     if (ok) {
-      const sign = destino < 0 ? -1 : 1;
-      anim.current.cancel = resorte({
-        desde: x, hasta: sign * w * 0.45, vel: v, response: 0.24, frame: (p) => poner(el, p),
-        fin: () => {
-          anim.current.cancel = null; anim.current.x = 0;
-          if (atras) { atras(); limpiar(el); } else onCambiar(orden[next]);
-        },
-      });
+      // la página sale con el impulso del dedo y la siguiente entra enseguida, sin pausa
+      el.style.transition = "transform .14s ease-out, opacity .14s ease-out";
+      el.style.transform = `translateX(${destino < 0 ? -w * 0.5 : w * 0.5}px)`;
+      el.style.opacity = "0";
+      setTimeout(() => {
+        anim.current.cancel = null; anim.current.x = 0;
+        if (atras) { atras(); limpiar(el); el.style.transition = ""; } else onCambiar(orden[next]);
+      }, 110);
     } else {
       anim.current.cancel = resorte({ desde: x, hasta: 0, vel: v, response: 0.35, frame: (p) => poner(el, p), fin: () => limpiar(el) });
     }
@@ -1281,7 +1282,7 @@ function Reporte({ movs, onClose }) {
     const w = window.innerWidth, v = velocidad(g.hist), x = aR.current.x;
     const destino = x + proyecta(v);
     if (!cancel && Math.abs(destino) > w * 0.3 && Math.abs(x) > 12) {
-      aR.current.cancel = resorte({ desde: x, hasta: (destino < 0 ? -1 : 1) * w, vel: v, response: 0.26, frame: ponerR, fin: onClose });
+      aR.current.cancel = resorte({ desde: x, hasta: (destino < 0 ? -1 : 1) * w, vel: v, response: 0.24, corta: (p) => Math.abs(p) >= w, frame: ponerR, fin: onClose });
     } else {
       aR.current.cancel = resorte({ desde: x, hasta: 0, vel: v, response: 0.35, frame: ponerR, fin: () => { refR.current.style.transform = ""; } });
     }
