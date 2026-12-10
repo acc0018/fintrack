@@ -1043,23 +1043,40 @@ function useVentanas() {
 
     let g = null;
     const down = (e) => {
-      const sheet = e.target.closest && e.target.closest(".sheet");
-      if (!sheet || e.touches.length !== 1 || e.target.closest("input, textarea, select")) { g = null; return; }
-      g = { sheet, x: e.touches[0].clientX, y: e.touches[0].clientY, t: Date.now(), dy: 0, modo: null };
+      const el = e.target.closest ? e.target : null;
+      const sheet = el && el.closest(".sheet");
+      const scroller = el && el.closest(".sheet, .reporte");
+      g = {
+        sheet, scroller, modal: !!document.querySelector(".sheet-bg, .reporte"),
+        drag: !!sheet && e.touches.length === 1 && !el.closest("input, textarea, select"),
+        x: e.touches[0].clientX, y: e.touches[0].clientY, ly: e.touches[0].clientY, t: Date.now(), dy: 0, modo: null,
+      };
     };
     const move = (e) => {
-      if (!g) return;
-      const dx = e.touches[0].clientX - g.x, dy = e.touches[0].clientY - g.y;
+      if (!g || !g.modal) return;
+      const tt = e.touches[0];
+      const dx = tt.clientX - g.x, dy = tt.clientY - g.y, paso = tt.clientY - g.ly;
+      g.ly = tt.clientY;
+      // un gesto que empieza fuera de la ventana (en el fondo) nunca debe mover lo que hay detrás
+      if (!g.scroller) { e.preventDefault(); return; }
       if (g.modo === null) {
         if (Math.abs(dy) < 6 && Math.abs(dx) < 6) return;
-        // solo arrastra la ventana si tiras hacia abajo estando arriba del todo en su contenido
-        g.modo = dy > 0 && g.sheet.scrollTop <= 0 && Math.abs(dy) > Math.abs(dx) ? "arrastrar" : "scroll";
+        g.modo = g.drag && dy > 0 && g.sheet.scrollTop <= 0 && Math.abs(dy) > Math.abs(dx) ? "arrastrar" : "scroll";
       }
-      if (g.modo !== "arrastrar") return;
-      e.preventDefault();
-      g.dy = Math.max(0, dy);
-      g.sheet.style.transition = "none";
-      g.sheet.style.transform = `translateY(${g.dy}px)`;
+      if (g.modo === "arrastrar") {
+        e.preventDefault();
+        g.dy = Math.max(0, dy);
+        g.sheet.style.transition = "none";
+        g.sheet.style.transform = `translateY(${g.dy}px)`;
+        return;
+      }
+      // scroll dentro de la ventana: si no hay más recorrido, el gesto no pasa a la pantalla de detrás
+      if (Math.abs(dy) >= Math.abs(dx) && !(e.target.closest && e.target.closest(".scroll-x"))) {
+        const sc = g.scroller;
+        const puedeBajar = sc.scrollTop + sc.clientHeight < sc.scrollHeight - 1;
+        const puedeSubir = sc.scrollTop > 0;
+        if ((paso < 0 && !puedeBajar) || (paso > 0 && !puedeSubir)) e.preventDefault();
+      }
     };
     const fin = (cancelado) => {
       if (!g || g.modo !== "arrastrar") { g = null; return; }
@@ -1093,7 +1110,7 @@ function useVentanas() {
 
 /* ---------- páginas con deslizamiento entre pestañas ---------- */
 
-function Paginas({ tab, orden, dir, onCambiar, children }) {
+function Paginas({ tab, orden, dir, onCambiar, atras, children }) {
   const ref = useRef(null);
   const st = useRef(null);
   const idx = orden.indexOf(tab);
@@ -1118,7 +1135,7 @@ function Paginas({ tab, orden, dir, onCambiar, children }) {
     s.dx = dx;
     const el = pagina();
     if (!el) return;
-    const hay = dx < 0 ? idx < orden.length - 1 : idx > 0;
+    const hay = atras ? true : dx < 0 ? idx < orden.length - 1 : idx > 0;
     const v = hay ? dx : dx * 0.2; // en los extremos "tira" con resistencia
     el.style.transition = "none";
     el.style.transform = `translateX(${v}px)`;
@@ -1133,12 +1150,15 @@ function Paginas({ tab, orden, dir, onCambiar, children }) {
     const w = window.innerWidth;
     const veloz = Math.abs(s.dx) / Math.max(1, Date.now() - s.t) > 0.5 && Math.abs(s.dx) > 40;
     const next = s.dx < 0 ? idx + 1 : idx - 1;
-    const ok = !cancelado && (Math.abs(s.dx) > w * 0.28 || veloz) && next >= 0 && next < orden.length;
+    const ok = !cancelado && (Math.abs(s.dx) > w * 0.28 || veloz) && (atras || (next >= 0 && next < orden.length));
     el.style.transition = "transform .16s ease-out, opacity .16s ease-out";
     if (ok) {
       el.style.transform = `translateX(${s.dx < 0 ? -w * 0.5 : w * 0.5}px)`;
       el.style.opacity = "0";
-      setTimeout(() => onCambiar(orden[next]), 140);
+      setTimeout(() => {
+        if (atras) { atras(); el.style.transition = ""; el.style.transform = ""; el.style.opacity = ""; }
+        else onCambiar(orden[next]);
+      }, 140);
     } else {
       el.style.transform = "translateX(0)";
       el.style.opacity = "1";
@@ -1159,6 +1179,27 @@ const pad2 = (n) => String(n).padStart(2, "0");
 
 function Reporte({ movs, onClose }) {
   const [per, setPer] = useState("anio"); // "anio" = este año · "ultimo" = últimos 12 meses
+  const refR = useRef(null);
+  const gR = useRef(null);
+  // deslizar hacia un lado (izquierda o derecha) cierra el reporte, como el botón "Cerrar"
+  const tDown = (e) => { const t = e.touches[0]; gR.current = e.touches.length === 1 ? { x: t.clientX, y: t.clientY, dx: 0, lock: null, t: Date.now() } : null; };
+  const tMove = (e) => {
+    const g = gR.current; if (!g) return;
+    const t = e.touches[0], dx = t.clientX - g.x, dy = t.clientY - g.y;
+    if (g.lock === null) { if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return; g.lock = Math.abs(dx) > Math.abs(dy) * 1.2 ? "h" : "v"; }
+    if (g.lock !== "h") return;
+    g.dx = dx;
+    const el = refR.current; el.style.transition = "none"; el.style.transform = `translateX(${dx}px)`;
+  };
+  const tFin = (cancel) => {
+    const g = gR.current; gR.current = null;
+    if (!g || g.lock !== "h") return;
+    const el = refR.current, w = window.innerWidth;
+    const ok = !cancel && (Math.abs(g.dx) > w * 0.28 || (Math.abs(g.dx) / Math.max(1, Date.now() - g.t) > 0.5 && Math.abs(g.dx) > 40));
+    el.style.transition = "transform .16s ease-out";
+    if (ok) { el.style.transform = `translateX(${g.dx < 0 ? -w : w}px)`; setTimeout(onClose, 150); }
+    else { el.style.transform = "translateX(0)"; setTimeout(() => { el.style.transition = ""; el.style.transform = ""; }, 180); }
+  };
   const now = new Date();
   const y = now.getFullYear(), mNow = now.getMonth();
   const meses = per === "anio"
@@ -1202,7 +1243,7 @@ function Reporte({ movs, onClose }) {
   const etiquetaPer = per === "anio" ? `Enero – ${nombreMes(y, mNow).split(" ")[0]} ${y}` : `${nombreMes(meses[0].y, meses[0].m)} – ${nombreMes(y, mNow)}`;
 
   return (
-    <div className="reporte">
+    <div className="reporte" ref={refR} onTouchStart={tDown} onTouchMove={tMove} onTouchEnd={() => tFin(false)} onTouchCancel={() => tFin(true)}>
       <div className="reporte-in">
         <button className="back" onClick={onClose}>‹ Cerrar</button>
         <h1>Reporte</h1>
@@ -1770,8 +1811,7 @@ function PaginaReglas({ reglas, setReglas, movs }) {
   );
 }
 
-function Ajustes({ tema, setTema, etiquetas, setEtiquetas, catsExtra, setCatsExtra, catsBorradas, setCatsBorradas, onBorrarCat, movs, datosCopia, ultimaCopia, setUltimaCopia, pin, setPin, reglas, setReglas }) {
-  const [sec, setSec] = useState(null);
+function Ajustes({ sec, setSec, tema, setTema, etiquetas, setEtiquetas, catsExtra, setCatsExtra, catsBorradas, setCatsBorradas, onBorrarCat, movs, datosCopia, ultimaCopia, setUltimaCopia, pin, setPin, reglas, setReglas }) {
   const volver = () => setSec(null);
   const temaN = (TEMAS.find((t) => t.id === tema) || TEMAS[0]).n;
   const nCats = CATS.length + INGRESO_CATS.length + 1;
@@ -1910,6 +1950,7 @@ export default function App() {
   const [catsExtra, setCatsExtra] = useLocal("catsExtra", []);
   const [catsBorradas, setCatsBorradas] = useLocal("catsBorradas", []);
   const [ajKey, setAjKey] = useState(0);
+  const [ajSec, setAjSec] = useState(null);
   const [pin, setPin] = useLocal("pin", "0000");
   const [ultimaCopia, setUltimaCopia] = useLocal("ultimaCopia", null);
   aplicarEtiquetas(etiquetas, catsExtra, catsBorradas);
@@ -2063,7 +2104,7 @@ export default function App() {
 
   const ORDEN = ["inicio", "gastos", "inversiones", "anadir", "ajustes"];
   // al cambiar de pestaña, la nueva entra deslizándose desde el lado que toca
-  const irTab = (id) => { dirRef.current = Math.sign(ORDEN.indexOf(id) - ORDEN.indexOf(tab)); setTab(id); };
+  const irTab = (id) => { if (id !== "ajustes") setAjSec(null); dirRef.current = Math.sign(ORDEN.indexOf(id) - ORDEN.indexOf(tab)); setTab(id); };
 
   const tabs = [
     { id: "inicio", n: "Inicio", i: I.home },
@@ -2075,7 +2116,7 @@ export default function App() {
 
   return (
     <div className="app">
-      <Paginas tab={tab} orden={ORDEN} dir={dirRef.current} onCambiar={irTab}>
+      <Paginas tab={tab} orden={ORDEN} dir={dirRef.current} onCambiar={irTab} atras={tab === "ajustes" && ajSec ? () => setAjSec(null) : null}>
       {tab === "inicio" && (
         <Inicio
           movs={movs} inversiones={inversiones} irA={irTab} abrir={setAbierto} onReporte={onReporte}
@@ -2093,7 +2134,7 @@ export default function App() {
 
       {tab === "ajustes" && (
         <Ajustes
-          key={ajKey}
+          key={ajKey} sec={ajSec} setSec={setAjSec}
           tema={tema} setTema={setTema} etiquetas={etiquetas} setEtiquetas={setEtiquetas}
           catsExtra={catsExtra} setCatsExtra={setCatsExtra} catsBorradas={catsBorradas} setCatsBorradas={setCatsBorradas} onBorrarCat={borrarCategoria} movs={movs}
           datosCopia={{ gastos: movsRaw, inversiones, efectivoBase, reglas, vistos, etiquetas, catsExtra, catsBorradas, tema }}
@@ -2131,7 +2172,7 @@ export default function App() {
       <div className="tabbar">
         <nav>
           {tabs.map((t) => (
-            <button key={t.id} className={tab === t.id ? "on" : ""} onClick={() => { if (t.id === "ajustes" && tab === "ajustes") setAjKey((k) => k + 1); irTab(t.id); }}>
+            <button key={t.id} className={tab === t.id ? "on" : ""} onClick={() => { if (t.id === "ajustes" && tab === "ajustes") { setAjKey((k) => k + 1); setAjSec(null); } irTab(t.id); }}>
               {t.i}
               {t.n}
             </button>
