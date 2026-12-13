@@ -256,7 +256,7 @@ function DetalleGasto({ gasto, onClose, onSave, onDelete }) {
         <div className="sheet-head">
           <div className="ico" style={{ background: c.c + "26", width: 52, height: 52, fontSize: 26 }}>{c.e}</div>
           <div>
-            <h3 style={{ margin: 0 }}>{esIngreso(gasto) ? "Detalle del ingreso" : "Detalle del gasto"}</h3>
+            <input className="titulo-edit" value={titulo} onChange={(e) => setTitulo(e.target.value)} placeholder={esIngreso(gasto) ? "Título del ingreso" : "Título del gasto"} aria-label="Título" />
             <div className="s" style={{ color: "var(--muted)", fontSize: 13, marginTop: 2 }}>{fechaLarga(fecha)}</div>
           </div>
         </div>
@@ -286,9 +286,6 @@ function DetalleGasto({ gasto, onClose, onSave, onDelete }) {
         )}
         <label className="field"><span>Fecha</span>
           <input type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} />
-        </label>
-        <label className="field"><span>Título</span>
-          <input placeholder={nCat(categoria)} value={titulo} onChange={(e) => setTitulo(e.target.value)} />
         </label>
         <label className="field"><span>Nota</span>
           <input placeholder="Sin nota" value={nota} onChange={(e) => setNota(e.target.value)} />
@@ -415,6 +412,7 @@ function Anadir({ anadirGastos, irA, reglas, vistos, movs, borrador, setBorrador
     setCategoria(t === "ingreso" ? INGRESO_CATS[0].n : CATS[0].n);
   };
   const [fecha, setFecha] = useState(hoy());
+  const [titulo, setTitulo] = useState("");
   const [nota, setNota] = useState("");
   const [ok, setOk] = useState(false);
 
@@ -422,8 +420,8 @@ function Anadir({ anadirGastos, irA, reglas, vistos, movs, borrador, setBorrador
     e.preventDefault();
     const n = parseFloat(String(importe).replace(",", "."));
     if (!n || n <= 0) return;
-    anadirGastos([{ fecha, importe: n, categoria, nota: nota.trim(), tipo, ...(tipo === "ingreso" && categoria === "Bizum" ? { compensa } : {}) }]);
-    setImporte(""); setNota(""); setOk(true);
+    anadirGastos([{ fecha, importe: n, categoria, titulo: titulo.trim(), nota: nota.trim(), tipo, ...(tipo === "ingreso" && categoria === "Bizum" ? { compensa } : {}) }]);
+    setImporte(""); setTitulo(""); setNota(""); setOk(true);
     setTimeout(() => setOk(false), 1800);
   }
 
@@ -440,6 +438,7 @@ function Anadir({ anadirGastos, irA, reglas, vistos, movs, borrador, setBorrador
       {modo === "manual" && (
         <form onSubmit={guardarManual}>
           <div className="card">
+            <input className="titulo-edit" value={titulo} onChange={(e) => setTitulo(e.target.value)} placeholder={tipo === "gasto" ? "Título del gasto" : "Título del ingreso"} aria-label="Título" style={{ marginBottom: 10 }} />
             <div className="seg" style={{ marginBottom: 6 }}>
               <button type="button" className={tipo === "gasto" ? "on" : ""} onClick={() => cambiarTipo("gasto")}>Gasto</button>
               <button type="button" className={tipo === "ingreso" ? "on" : ""} onClick={() => cambiarTipo("ingreso")}>Ingreso</button>
@@ -1082,7 +1081,7 @@ function DetalleExtracto({ it, onSave, onClose }) {
   return (
     <div className="sheet-bg" onClick={onClose}>
       <form className="sheet" onClick={(e) => e.stopPropagation()} onSubmit={guardar}>
-        <h3 style={{ margin: "0 0 2px" }}>{it.nombre}</h3>
+        <input className="titulo-edit" value={titulo} onChange={(e) => setTitulo(e.target.value)} placeholder={it.nombre} aria-label="Título" />
         <div className="s" style={{ color: "var(--muted)", fontSize: 13 }}>{tipoLegible(it.tipoCsv)} · {fechaLarga(it.fecha)}</div>
         <div className={"big-num " + (gasto ? "" : "pos")}>{gasto ? "−" : "+"}{eur(Math.abs(it.importe))}</div>
 
@@ -1112,9 +1111,6 @@ function DetalleExtracto({ it, onSave, onClose }) {
             </label>
             <label className="field"><span>Fecha</span>
               <input type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} />
-            </label>
-            <label className="field"><span>Título</span>
-              <input value={titulo} onChange={(e) => setTitulo(e.target.value)} />
             </label>
             <label className="field"><span>Nota</span>
               <input placeholder="Ej. Cena con amigos" value={nota} onChange={(e) => setNota(e.target.value)} />
