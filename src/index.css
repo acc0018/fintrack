@@ -441,14 +441,8 @@ h1 { letter-spacing: -0.02em; }
   .card { border: 1px solid var(--line2); }
 }
 
-/* título editable en la cabecera de las ventanas */
-.titulo-edit {
-  display: block; width: 100%; box-sizing: border-box; min-width: 0;
-  background: transparent; border: 0; border-bottom: 1px dashed transparent; border-radius: 0;
-  padding: 2px 0; margin: 0; font: inherit; font-size: 20px; font-weight: 700; letter-spacing: -0.01em;
-  color: var(--text, inherit); outline: none; -webkit-appearance: none; appearance: none;
-  text-overflow: ellipsis; transition: border-color .2s;
-}
-.titulo-edit::placeholder { color: var(--muted); font-weight: 600; opacity: .8; }
-.titulo-edit:focus { border-bottom-color: var(--accent, currentColor); }
+/* título editable en la cabecera de las ventanas: recuadro como el de Nota */
+.titulo-edit { font-size: 17px; font-weight: 700; letter-spacing: -0.01em; }
+.titulo-edit::placeholder { font-weight: 600; }
 .sheet-head > div:last-child { flex: 1; min-width: 0; }
+.sheet-head .s { margin-top: 6px; }
