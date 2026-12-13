@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo, useRef } from "react";
-import { procesarCSV, tipoLegible, contar } from "./extracto.js";
+import { tipoLegible, contar } from "./extracto.js";
+import { leerArchivo, analizar, procesarExtracto, mapeoEsValido, parseFecha, parseImporte } from "./formatos.js";
 
 /* ---------- constantes y utilidades ---------- */
 
@@ -398,7 +399,7 @@ function Inicio({ movs, inversiones, irA, abrir, patrimonio, visible, onOjo, onC
 
 /* ---------- pestaña AÑADIR ---------- */
 
-function Anadir({ anadirGastos, irA, reglas, vistos, movs, borrador, setBorrador, onConfirmar, abrirItem }) {
+function Anadir({ anadirGastos, irA, reglas, vistos, movs, borrador, setBorrador, onConfirmar, abrirItem, perfiles, guardarPerfil }) {
   const [modo, setModo] = useState(borrador ? "extracto" : "manual");
   const [importe, setImporte] = useState("");
   const [categoria, setCategoria] = useState(CATS[0].n);
@@ -482,7 +483,7 @@ function Anadir({ anadirGastos, irA, reglas, vistos, movs, borrador, setBorrador
       {modo === "extracto" && (
         <ImportarExtracto
           reglas={reglas} vistos={vistos} movs={movs} borrador={borrador} setBorrador={setBorrador}
-          onConfirmar={onConfirmar} abrirItem={abrirItem} irA={irA}
+          onConfirmar={onConfirmar} abrirItem={abrirItem} irA={irA} perfiles={perfiles} guardarPerfil={guardarPerfil}
         />
       )}
     </div>
@@ -833,11 +834,73 @@ function FilaExtracto({ it, onOpen }) {
   );
 }
 
-function ImportarExtracto({ reglas, vistos, movs, borrador, setBorrador, onConfirmar, abrirItem, irA }) {
+function MapeoColumnas({ cabecera, muestra, mapeo, onOk, onClose }) {
+  const col = (v) => (v === null || v === undefined || v === "" ? "" : String(v));
+  const [fecha, setFecha] = useState(col(mapeo.fecha));
+  const [desc, setDesc] = useState(col(mapeo.desc?.[0]));
+  const [desc2, setDesc2] = useState(col(mapeo.desc?.[1]));
+  const [dos, setDos] = useState(mapeo.importe == null && (mapeo.cargo != null || mapeo.abono != null));
+  const [importe, setImporte] = useState(col(mapeo.importe));
+  const [cargo, setCargo] = useState(col(mapeo.cargo));
+  const [abono, setAbono] = useState(col(mapeo.abono));
+  const n = (v) => (v === "" ? null : Number(v));
+  const nuevo = {
+    fecha: n(fecha), desc: [n(desc), n(desc2)].filter((x) => x !== null),
+    importe: dos ? null : n(importe), cargo: dos ? n(cargo) : null, abono: dos ? n(abono) : null, id: mapeo.id ?? null,
+  };
+  const valido = mapeoEsValido(nuevo);
+  const f0 = muestra[0] || [];
+  const ejemplo = valido ? `${parseFecha(f0[nuevo.fecha]) || "¿fecha?"} · ${nuevo.desc.map((i) => f0[i]).filter(Boolean).join(" ") || "—"} · ${
+    nuevo.importe != null ? (parseImporte(f0[nuevo.importe]) ?? "¿importe?")
+    : `${parseImporte(f0[nuevo.abono]) ?? 0} / −${parseImporte(f0[nuevo.cargo]) ?? 0}`}` : "";
+  const opciones = (
+    <>
+      <option value="">— elige —</option>
+      {cabecera.map((h, i) => <option key={i} value={i}>{`${i + 1}. ${h || "(sin título)"}${f0[i] ? ` — ej: ${String(f0[i]).slice(0, 18)}` : ""}`}</option>)}
+    </>
+  );
+  const sel = (t, v, set, extra) => (
+    <label className="field"><span>{t}</span><select value={v} onChange={(e) => set(e.target.value)}>{extra || opciones}</select></label>
+  );
+  return (
+    <div className="sheet-bg" onClick={onClose}>
+      <form className="sheet" onClick={(e) => e.stopPropagation()} onSubmit={(e) => { e.preventDefault(); if (valido) onOk(nuevo); }}>
+        <h3 style={{ margin: "0 0 4px" }}>Columnas del extracto</h3>
+        <p className="sub" style={{ fontSize: 13, margin: "0 0 14px" }}>Dime qué columna es cada cosa. Lo recordaré para los extractos de este mismo banco.</p>
+        {sel("Fecha", fecha, setFecha)}
+        {sel("Descripción o concepto", desc, setDesc)}
+        {sel("Descripción 2 (opcional)", desc2, setDesc2)}
+        <div className="seg" style={{ marginBottom: 14 }}>
+          <button type="button" className={!dos ? "on" : ""} onClick={() => setDos(false)}>Una columna de importe</button>
+          <button type="button" className={dos ? "on" : ""} onClick={() => setDos(true)}>Cargo y abono</button>
+        </div>
+        {!dos ? sel("Importe (negativo = gasto)", importe, setImporte) : (<>{sel("Cargo / debe (gastos)", cargo, setCargo)}{sel("Abono / haber (ingresos)", abono, setAbono)}</>)}
+        {valido && <p className="sub" style={{ fontSize: 12.5, margin: "0 0 4px" }}>Primera fila: {ejemplo}</p>}
+        <button className="btn" style={{ marginTop: 12 }} disabled={!valido}>Usar estas columnas</button>
+        <button type="button" className="btn ghost" style={{ marginTop: 10 }} onClick={onClose}>Cancelar</button>
+      </form>
+    </div>
+  );
+}
+
+function ImportarExtracto({ reglas, vistos, movs, borrador, setBorrador, onConfirmar, abrirItem, irA, perfiles, guardarPerfil }) {
   const [error, setError] = useState("");
   const [hecho, setHecho] = useState(null);
   const [filtro, setFiltro] = useState("todos");
+  const [mapeando, setMapeando] = useState(null); // { texto, an } cuando hay que elegir columnas
   const res = borrador && borrador.items ? borrador : null; // el borrador se guarda: no pierdes el progreso al cambiar de pestaña
+
+  // convierte el archivo en la lista de movimientos (mismo flujo para cualquier banco)
+  function procesar(texto, an, opciones = {}) {
+    const r = procesarExtracto(texto, an, reglas, new Set(vistos), movs, opciones);
+    if (r.filas === 0) throw new Error("No he encontrado movimientos en el archivo. Si es de un banco nuevo, prueba a ajustar las columnas.");
+    // si alguna categoría automática ya no existe (la borraste), va a la categoría general
+    r.items = r.items.map((i) => (i.estado === "importar" ? { ...i, categoria: catValida(i.categoria, i.importe < 0 ? "gasto" : "ingreso") } : i));
+    setBorrador({
+      ...r, texto: texto.length < 1.5e6 ? texto : null, formato: an.formato,
+      mapeo: an.mapeo, firma: an.firma, cabecera: an.cabecera, muestra: (an.filas || []).slice(an.headerIdx + 1, an.headerIdx + 4),
+    });
+  }
 
   async function elegir(e) {
     const f = e.target.files?.[0];
@@ -845,14 +908,27 @@ function ImportarExtracto({ reglas, vistos, movs, borrador, setBorrador, onConfi
     if (!f) return;
     setError(""); setHecho(null); setFiltro("todos");
     try {
-      const r = procesarCSV(await f.text(), reglas, new Set(vistos), movs);
-      if (r.filas === 0) throw new Error("No he encontrado movimientos en el archivo.");
-      // si alguna categoría automática ya no existe (la borraste), va a la categoría general
-      r.items = r.items.map((i) => (i.estado === "importar" ? { ...i, categoria: catValida(i.categoria, i.importe < 0 ? "gasto" : "ingreso") } : i));
-      setBorrador(r);
+      const texto = await leerArchivo(f);
+      const an = analizar(texto, perfiles);
+      if (an.error) throw new Error(an.error);
+      if (!an.ok) { setMapeando({ texto, an }); return; } // formato desconocido: pregunta las columnas
+      procesar(texto, an);
     } catch (err) {
       setError(err.message || "No he podido leer el archivo.");
     }
+  }
+
+  // columnas elegidas a mano (o corregidas): se recuerdan para ese banco
+  function aplicarMapeo(mapeo) {
+    const base = mapeando ? { texto: mapeando.texto, an: mapeando.an } : { texto: res.texto, an: analizar(res.texto, { [res.firma]: res.mapeo }) };
+    guardarPerfil(base.an.firma, mapeo);
+    try { procesar(base.texto, { ...base.an, mapeo, ok: true }); setError(""); }
+    catch (err) { setError(err.message); setBorrador(null); }
+    setMapeando(null);
+  }
+  function invertirSignos() {
+    const an = analizar(res.texto, { [res.firma]: res.mapeo });
+    try { procesar(res.texto, an, { invertir: !res.invertir }); } catch (err) { setError(err.message); }
   }
 
   const c = res ? contar(res.items) : null;
@@ -874,8 +950,8 @@ function ImportarExtracto({ reglas, vistos, movs, borrador, setBorrador, onConfi
       {!res && (
         <label className="drop">
           <b>Sube el extracto de tu banco</b>
-          Archivo CSV de movimientos
-          <input type="file" accept=".csv,text/csv" onChange={elegir} />
+          Archivo CSV de Trade Republic o de cualquier otro banco
+          <input type="file" accept=".csv,.txt,.tsv,text/csv,text/plain" onChange={elegir} />
         </label>
       )}
 
@@ -895,6 +971,16 @@ function ImportarExtracto({ reglas, vistos, movs, borrador, setBorrador, onConfi
         <>
           <div className="card">
             <b>{res.items.length} movimientos en el archivo</b>
+            <p className="sub" style={{ margin: "4px 0 0", fontSize: 12.5 }}>
+              Formato detectado: {res.banco || "Trade Republic"}
+              {res.omitidas > 0 ? ` · ${res.omitidas} filas sin fecha o importe omitidas` : ""}
+            </p>
+            {res.formato === "generico" && res.texto && (
+              <div className="chips" style={{ margin: "10px 0 0" }}>
+                <button className="chip" onClick={() => setMapeando({ editar: true })}>⚙️ Ajustar columnas</button>
+                <button className={"chip " + (res.invertir ? "on" : "")} onClick={invertirSignos}>↔️ Gastos en positivo</button>
+              </div>
+            )}
             <p className="sub" style={{ margin: "6px 0 0", fontSize: 13 }}>
               Toca cualquiera para cambiar su estado o categoría. Al final, confirma y se aplica todo lo de la lista.
             </p>
@@ -935,6 +1021,17 @@ function ImportarExtracto({ reglas, vistos, movs, borrador, setBorrador, onConfi
           <button className="btn ghost" style={{ marginTop: 10 }} onClick={() => setBorrador(null)}>Cancelar importación</button>
         </>
       )}
+
+      {mapeando && (
+        <MapeoColumnas
+          cabecera={mapeando.editar ? res.cabecera : mapeando.an.cabecera}
+          muestra={mapeando.editar ? res.muestra : mapeando.an.filas.slice(mapeando.an.headerIdx + 1, mapeando.an.headerIdx + 4)}
+          mapeo={mapeando.editar ? res.mapeo : mapeando.an.mapeo}
+          onOk={aplicarMapeo}
+          onClose={() => setMapeando(null)}
+        />
+      )}
+      {res && res.formato === "generico" && res.invertir && <p className="sub" style={{ fontSize: 12.5, textAlign: "center", marginTop: 10 }}>Todos los importes venían en positivo: los he tratado como gastos. Si no es así, desactiva “Gastos en positivo”.</p>}
     </>
   );
 }
@@ -1605,7 +1702,7 @@ function PaginaEtiquetas({ movs, etiquetas, setEtiquetas, catsExtra, setCatsExtr
   );
 }
 
-const CLAVES_COPIA = ["gastos", "inversiones", "efectivoBase", "reglas", "vistos", "etiquetas", "catsExtra", "catsBorradas", "tema"];
+const CLAVES_COPIA = ["gastos", "inversiones", "efectivoBase", "reglas", "vistos", "etiquetas", "catsExtra", "catsBorradas", "perfilesBanco", "tema"];
 
 // Mezcla: se conserva todo lo que ya tienes y se añade de la copia lo que falta.
 // Si algo está en los dos sitios (mismo id o misma regla), manda lo de la app.
@@ -1624,7 +1721,7 @@ function mezclar(a, b) {
   const etiquetas = { ...(b.etiquetas || {}), ...a.etiquetas };
   gastos.sort((x, y) => y.fecha.localeCompare(x.fecha));
   return {
-    datos: { gastos, inversiones, efectivoBase: a.efectivoBase, reglas, vistos, etiquetas, catsExtra, catsBorradas: a.catsBorradas, tema: a.tema },
+    datos: { gastos, inversiones, efectivoBase: a.efectivoBase, reglas, vistos, etiquetas, catsExtra, catsBorradas: a.catsBorradas, perfilesBanco: { ...(b.perfilesBanco || {}), ...(a.perfilesBanco || {}) }, tema: a.tema },
     nuevos: { gastos: ng, repetidos: (b.gastos || []).length - ng, inversiones: ni, reglas: nr, categorias: nc },
   };
 }
@@ -2036,6 +2133,7 @@ export default function App() {
   const [etiquetas, setEtiquetas] = useLocal("etiquetas", {});
   const [catsExtra, setCatsExtra] = useLocal("catsExtra", []);
   const [catsBorradas, setCatsBorradas] = useLocal("catsBorradas", []);
+  const [perfiles, setPerfiles] = useLocal("perfilesBanco", {});
   const [ajKey, setAjKey] = useState(0);
   const [toast, setToast] = useState(null);
   const toastT = useRef(null);
@@ -2228,6 +2326,7 @@ export default function App() {
         <Anadir
           anadirGastos={anadirGastos} irA={irTab} reglas={reglas} vistos={vistos} movs={movs}
           borrador={borrador} setBorrador={setBorrador} onConfirmar={confirmarImportacion} abrirItem={setItemAbierto}
+          perfiles={perfiles} guardarPerfil={(firma, m) => setPerfiles({ ...perfiles, [firma]: m })}
         />
       )}
       {tab === "inversiones" && <Inversiones inversiones={inversiones} setInversiones={setInversiones} onAnadir={anadirInversion} onBorrar={borrarInversion} />}
@@ -2238,7 +2337,7 @@ export default function App() {
           key={ajKey} sec={ajSec} setSec={setAjSec}
           tema={tema} setTema={setTema} etiquetas={etiquetas} setEtiquetas={setEtiquetas}
           catsExtra={catsExtra} setCatsExtra={setCatsExtra} catsBorradas={catsBorradas} setCatsBorradas={setCatsBorradas} onBorrarCat={borrarCategoria} movs={movs}
-          datosCopia={{ gastos: movsRaw, inversiones, efectivoBase, reglas, vistos, etiquetas, catsExtra, catsBorradas, tema }}
+          datosCopia={{ gastos: movsRaw, inversiones, efectivoBase, reglas, vistos, etiquetas, catsExtra, catsBorradas, perfilesBanco: perfiles, tema }}
           ultimaCopia={ultimaCopia} setUltimaCopia={setUltimaCopia} pin={pin} setPin={setPin} reglas={reglas} setReglas={setReglas}
         />
       )}

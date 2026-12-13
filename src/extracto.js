@@ -48,7 +48,7 @@ export function claveComercio(nombre) {
     .trim();
 }
 
-const bonito = (s) =>
+export const bonito = (s) =>
   String(s || "")
     .toLowerCase()
     .replace(/(^|[\s(/])([a-záéíóúüñ])/g, (_, a, b) => a + b.toUpperCase())
@@ -87,7 +87,7 @@ const TIPO_LEGIBLE = {
   BUY: "Compra de fondo",
   BENEFITS_SAVEBACK: "Saveback",
 };
-export const tipoLegible = (t) => TIPO_LEGIBLE[t] || t;
+export const tipoLegible = (t) => (t ? TIPO_LEGIBLE[t] || t : "Movimiento");
 
 // Cada fila del CSV se convierte en un "movimiento del extracto" con un estado:
 //   importar  -> se añadirá como gasto o ingreso (con su categoría)
