@@ -222,8 +222,8 @@ function FilaGasto({ g, onOpen, conFecha, sel }) {
       {sel !== undefined && <div className={"cbox " + (sel ? "on" : "")}>{sel ? "✓" : ""}</div>}
       <div className="ico" style={{ background: c.c + "26" }}>{c.e}</div>
       <div className="mid">
-        <div className="t">{g.nota || nCat(g.categoria)}</div>
-        <div className="s">{g.categoria === "Bizum" && g.compensa ? `${nCat("Bizum")} · compensa ${nCat(catValida(g.compensa || "Ocio", "gasto"))}` : nCat(g.categoria)}{conFecha && ` · ${fechaCorta(g.fecha)}`}</div>
+        <div className="t">{g.titulo || g.nota || nCat(g.categoria)}</div>
+        <div className="s">{g.categoria === "Bizum" && g.compensa ? `${nCat("Bizum")} · compensa ${nCat(catValida(g.compensa || "Ocio", "gasto"))}` : nCat(g.categoria)}{g.titulo && g.nota ? ` · ${g.nota}` : ""}{conFecha && ` · ${fechaCorta(g.fecha)}`}</div>
       </div>
       <div className={"amt " + (esIngreso(g) ? "pos" : "")}>{esIngreso(g) ? "+" : "−"}{eur(g.importe)}</div>
     </div>
@@ -238,6 +238,7 @@ function DetalleGasto({ gasto, onClose, onSave, onDelete }) {
   const [compensa, setCompensa] = useState(catValida(gasto.compensa || "Ocio", "gasto"));
   const [categoria, setCategoria] = useState(catValida(gasto.categoria, gasto.tipo));
   const [fecha, setFecha] = useState(gasto.fecha);
+  const [titulo, setTitulo] = useState(gasto.titulo || "");
   const [nota, setNota] = useState(gasto.nota || "");
   const [confirmar, setConfirmar] = useState(false);
   const c = catOf(categoria);
@@ -246,7 +247,7 @@ function DetalleGasto({ gasto, onClose, onSave, onDelete }) {
   function guardar(e) {
     e.preventDefault();
     if (!n || n <= 0 || !fecha) return;
-    onSave({ ...gasto, importe: n, categoria, fecha, nota: nota.trim(), compensa: esIngreso(gasto) && categoria === "Bizum" ? compensa : undefined });
+    onSave({ ...gasto, importe: n, categoria, fecha, titulo: titulo.trim(), nota: nota.trim(), compensa: esIngreso(gasto) && categoria === "Bizum" ? compensa : undefined });
   }
 
   return (
@@ -285,6 +286,9 @@ function DetalleGasto({ gasto, onClose, onSave, onDelete }) {
         )}
         <label className="field"><span>Fecha</span>
           <input type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} />
+        </label>
+        <label className="field"><span>Título</span>
+          <input placeholder={nCat(categoria)} value={titulo} onChange={(e) => setTitulo(e.target.value)} />
         </label>
         <label className="field"><span>Nota</span>
           <input placeholder="Sin nota" value={nota} onChange={(e) => setNota(e.target.value)} />
@@ -826,7 +830,7 @@ function FilaExtracto({ it, onOpen }) {
         {importar ? c.e : ICONO_ESTADO[it.estado]}
       </div>
       <div className="mid">
-        <div className="t">{it.nota || it.nombre}</div>
+        <div className="t">{it.titulo || it.nombre}</div>
         <div className="s">{fechaCorta(it.fecha)} · <span className={"est est-" + it.estado}>{texto}</span></div>
       </div>
       <div className={"amt " + (gasto ? "" : "pos")}>{gasto ? "−" : "+"}{eur(Math.abs(it.importe))}</div>
@@ -1042,7 +1046,8 @@ function DetalleExtracto({ it, onSave, onClose }) {
   const [sel, setSel] = useState(it.estado === "importar" ? it.categoria : it.estado === "duda" ? null : "__" + it.estado);
   const [importe, setImporte] = useState(String(Math.abs(it.importe)).replace(".", ","));
   const [fecha, setFecha] = useState(it.fecha);
-  const [nota, setNota] = useState(it.nota || it.nombre);
+  const [titulo, setTitulo] = useState(it.titulo || it.nombre);
+  const [nota, setNota] = useState(it.nota && it.nota !== it.nombre ? it.nota : "");
   const [compensa, setCompensa] = useState(catValida(it.compensa || "Ocio", "gasto"));
   const [recordar, setRecordar] = useState(true);
 
@@ -1062,7 +1067,7 @@ function DetalleExtracto({ it, onSave, onClose }) {
     if (esCat) {
       patch = {
         estado: "importar", categoria: sel, etiqueta: undefined, importe: gasto ? -n : n, fecha,
-        nota: nota.trim() || it.nombre, compensa: !gasto && sel === "Bizum" ? compensa : undefined,
+        titulo: titulo.trim() || it.nombre, nota: nota.trim(), compensa: !gasto && sel === "Bizum" ? compensa : undefined,
       };
     } else if (sel === "__ignorar") patch = { estado: "ignorar", etiqueta: "Ignorado" };
     else if (sel === "__inversion") patch = { estado: "inversion", etiqueta: "Inversión" };
@@ -1108,8 +1113,11 @@ function DetalleExtracto({ it, onSave, onClose }) {
             <label className="field"><span>Fecha</span>
               <input type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} />
             </label>
+            <label className="field"><span>Título</span>
+              <input value={titulo} onChange={(e) => setTitulo(e.target.value)} />
+            </label>
             <label className="field"><span>Nota</span>
-              <input value={nota} onChange={(e) => setNota(e.target.value)} />
+              <input placeholder="Ej. Cena con amigos" value={nota} onChange={(e) => setNota(e.target.value)} />
             </label>
           </>
         )}
@@ -1915,7 +1923,7 @@ function PaginaReglas({ reglas, setReglas, movs }) {
   const [seleccion, setSeleccion] = useState(null);
   const nombreDe = (clave) => {
     const m = movs.find((x) => x.comercio === clave);
-    return m ? m.nota || clave : clave.charAt(0) + clave.slice(1).toLowerCase();
+    return m ? m.titulo || m.nota || clave : clave.charAt(0) + clave.slice(1).toLowerCase();
   };
   const lista = Object.entries(reglas)
     .map(([clave, r]) => ({ clave, r, nombre: nombreDe(clave) }))
@@ -2170,7 +2178,9 @@ export default function App() {
   const movs = useMemo(
     () => movsRaw.map((g) => {
       const tipo = g.tipo === "ingreso" ? "ingreso" : "gasto";
-      return { ...g, tipo, categoria: catValida(g.categoria, tipo) };
+      // los importados antes de existir el título guardaban el nombre del comercio en la nota
+      const viejo = g.comercio && g.titulo === undefined;
+      return { ...g, tipo, categoria: catValida(g.categoria, tipo), ...(viejo ? { titulo: g.nota || "", nota: "" } : {}) };
     }),
     [movsRaw]
   );
@@ -2201,7 +2211,7 @@ export default function App() {
 
   // ---- importación de extractos ----
   const decidirItem = (it, patch, recordar) => {
-    const { importe, fecha, nota, ...estadoPatch } = patch;
+    const { importe, fecha, nota, titulo, ...estadoPatch } = patch;
     let items = borrador.items.map((x) => (x.id === it.id ? { ...x, ...patch } : x));
     if (recordar) {
       const dir = it.importe < 0 ? "gasto" : "ingreso";
@@ -2212,7 +2222,7 @@ export default function App() {
       // lo mismo para el resto de movimientos por decidir del mismo comercio o persona
       items = items.map((x) =>
         x.id !== it.id && x.clave === it.clave && x.estado === "duda" && (patch.estado === "ignorar" || (x.importe < 0) === (it.importe < 0))
-          ? { ...x, ...estadoPatch, ...(estadoPatch.estado === "importar" ? { nota: x.nombre } : {}) }
+          ? { ...x, ...estadoPatch }
           : x
       );
     }
@@ -2225,7 +2235,7 @@ export default function App() {
       .filter((i) => i.estado === "importar")
       .map((i) => ({
         id: "tr-" + i.id, fecha: i.fecha, importe: Math.abs(i.importe), tipo: i.importe < 0 ? "gasto" : "ingreso",
-        categoria: i.categoria, nota: i.nota || i.nombre, comercio: i.clave,
+        categoria: i.categoria, titulo: i.titulo || i.nombre, nota: i.nota && i.nota !== i.nombre ? i.nota : "", comercio: i.clave,
         ...(i.compensa ? { compensa: i.compensa } : {}),
       }));
     setMovsRaw(ordenar([...nuevos, ...movs]));

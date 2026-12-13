@@ -95,9 +95,18 @@ export const tipoLegible = (t) => (t ? TIPO_LEGIBLE[t] || t : "Movimiento");
 //   duplicado -> ya importado antes o ya apuntado a mano: se descarta
 //   ignorar   -> no cuenta (por ejemplo, traspasos entre tus cuentas)
 //   duda      -> hay que decidir qué es antes de confirmar
+function diaAntes(f) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(f || "");
+  if (!m) return f;
+  const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3] - 1));
+  return d.toISOString().slice(0, 10);
+}
+
 export function clasificarFila(f, reglas = {}, idx = 0) {
   const neto = num(f.amount) + num(f.fee) + num(f.tax); // lo que realmente se mueve en efectivo
-  const fecha = f.date || (f.datetime || "").slice(0, 10);
+  const fechaCsv = f.date || (f.datetime || "").slice(0, 10);
+  // Trade Republic fecha los gastos un día más tarde de cuando se hicieron: se apuntan el día anterior
+  const fecha = neto < 0 ? diaAntes(fechaCsv) : fechaCsv;
   const id = f.transaction_id || `sin-id-${idx}-${fecha}-${neto}`;
   const nombreBruto = f.counterparty_name || f.name || f.description || "Sin concepto";
   const clave = claveComercio(nombreBruto);
@@ -109,21 +118,21 @@ export function clasificarFila(f, reglas = {}, idx = 0) {
   if (f.type === "BENEFITS_SAVEBACK") return { ...base, estado: "inversion", etiqueta: "Saveback" };
 
   if (f.type === "INTEREST_PAYMENT") {
-    return { ...base, estado: "importar", categoria: "Otros ingresos", nota: "Intereses Trade Republic" };
+    return { ...base, estado: "importar", categoria: "Otros ingresos", nombre: "Intereses Trade Republic", nota: "" };
   }
 
   const r = reglas[clave];
   if (r && r.accion === "ignorar") return { ...base, estado: "ignorar", etiqueta: "Ignorado (regla)" };
   if (r && r.accion === "categoria" && r.tipo === tipo) {
     return {
-      ...base, estado: "importar", categoria: r.categoria, nota: nombre,
+      ...base, estado: "importar", categoria: r.categoria, nota: "",
       ...(tipo === "ingreso" && r.categoria === "Bizum" ? { compensa: "Ocio" } : {}),
     };
   }
 
   if (f.type === "CARD_TRANSACTION" && neto < 0) {
     const cat = categoriaPorMCC(f.mcc_code);
-    if (cat) return { ...base, estado: "importar", categoria: cat, nota: nombre };
+    if (cat) return { ...base, estado: "importar", categoria: cat, nota: "" };
   }
 
   return { ...base, estado: "duda", etiqueta: "Por decidir" };

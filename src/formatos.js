@@ -196,19 +196,19 @@ function clasificaGenerico(f, reglas) {
   const r = reglas[clave];
   if (r && r.accion === "ignorar") return { ...base, estado: "ignorar", etiqueta: "Ignorado (regla)" };
   if (r && r.accion === "categoria" && r.tipo === tipo) {
-    return { ...base, estado: "importar", categoria: r.categoria, nota: nombre, ...(tipo === "ingreso" && r.categoria === "Bizum" ? { compensa: "Ocio" } : {}) };
+    return { ...base, estado: "importar", categoria: r.categoria, nota: "", ...(tipo === "ingreso" && r.categoria === "Bizum" ? { compensa: "Ocio" } : {}) };
   }
   if (PALABRAS.inversion.test(up)) return { ...base, estado: "inversion", etiqueta: "Inversión" };
 
   if (tipo === "ingreso") {
-    if (PALABRAS.ingresoNomina.test(up)) return { ...base, estado: "importar", categoria: "Nómina", nota: nombre };
-    if (PALABRAS.intereses.test(up)) return { ...base, estado: "importar", categoria: "Otros ingresos", nota: nombre };
-    if (PALABRAS.bizum.test(up)) return { ...base, estado: "importar", categoria: "Bizum", nota: nombre, compensa: "Ocio" };
+    if (PALABRAS.ingresoNomina.test(up)) return { ...base, estado: "importar", categoria: "Nómina", nota: "" };
+    if (PALABRAS.intereses.test(up)) return { ...base, estado: "importar", categoria: "Otros ingresos", nota: "" };
+    if (PALABRAS.bizum.test(up)) return { ...base, estado: "importar", categoria: "Bizum", nota: "", compensa: "Ocio" };
     return { ...base, estado: "duda", etiqueta: "Por decidir" };
   }
   if (PALABRAS.bizum.test(up) || PALABRAS.traspaso.test(up)) return { ...base, estado: "duda", etiqueta: "Por decidir" };
   for (const cat of ["ocio", "salud", "ropa", "varios"]) {
-    if (PALABRAS[cat].test(up)) return { ...base, estado: "importar", categoria: { ocio: "Ocio", salud: "Salud", ropa: "Ropa", varios: "Varios" }[cat], nota: nombre };
+    if (PALABRAS[cat].test(up)) return { ...base, estado: "importar", categoria: { ocio: "Ocio", salud: "Salud", ropa: "Ropa", varios: "Varios" }[cat], nota: "" };
   }
   return { ...base, estado: "duda", etiqueta: "Por decidir" };
 }
