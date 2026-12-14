@@ -326,10 +326,7 @@ function Inicio({ movs, inversiones, irA, abrir, patrimonio, visible, onOjo, onC
   return (
     <div className="screen">
       <div className="head-row">
-        <div style={{ minWidth: 0 }}>
-          <h1>Bienvenido de vuelta jefe 👋</h1>
-          <p className="sub">Tu situación a un vistazo</p>
-        </div>
+        <div style={{ minWidth: 0 }} />
         <button className="btn-top" onClick={onReporte}>📊 Reporte</button>
       </div>
 
@@ -2123,6 +2120,33 @@ function CarteraSheet({ patrimonio, efectivo, invValor, base, ingresos, gastos, 
 /* ---------- App ---------- */
 
 export default function App() {
+  // Feedback al tocar: el botón se encoge al instante y se mantiene un instante aunque sueltes rápido
+  // (en iOS, :active solo se activa si hay un listener de touch; esto lo hace fiable)
+  useEffect(() => {
+    const SEL = ".btn, .btn-top, .stat.cartera, .chip, .seg button, .tabbar button, .mini-btn, .nav-m button, .tema, .back, .keypad button";
+    const activos = new Map();
+    const down = (e) => {
+      const el = e.target.closest && e.target.closest(SEL);
+      if (!el || el.disabled) return;
+      el.classList.add("pulsado");
+      activos.set(el, performance.now());
+    };
+    const up = () => {
+      activos.forEach((t0, el) => {
+        activos.delete(el);
+        setTimeout(() => el.classList.remove("pulsado"), Math.max(0, 130 - (performance.now() - t0)));
+      });
+    };
+    document.addEventListener("pointerdown", down, { passive: true });
+    document.addEventListener("pointerup", up, { passive: true });
+    document.addEventListener("pointercancel", up, { passive: true });
+    document.addEventListener("touchstart", () => {}, { passive: true });
+    return () => {
+      document.removeEventListener("pointerdown", down);
+      document.removeEventListener("pointerup", up);
+      document.removeEventListener("pointercancel", up);
+    };
+  }, []);
   const [tab, setTab] = useState("inicio");
   const dirRef = useRef(0);
   const [movsRaw, setMovsRaw] = useLocal("gastos", []);

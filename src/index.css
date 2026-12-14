@@ -446,3 +446,24 @@ h1 { letter-spacing: -0.02em; }
 .titulo-edit::placeholder { font-weight: 600; }
 .sheet-head > div:last-child { flex: 1; min-width: 0; }
 .sheet-head .s { margin-top: 6px; }
+
+/* ---- feedback al pulsar (clase puesta por JS, fiable en iOS) ---- */
+.btn.pulsado:not(:disabled), .btn-top.pulsado, .stat.cartera.pulsado, .tema.pulsado, .keypad button.pulsado { transform: scale(0.96); }
+.chip.pulsado, .nav-m button.pulsado, .mini-btn.pulsado, .back.pulsado { transform: scale(0.95); }
+.tabbar button.pulsado { transform: scale(0.92); }
+.stat.cartera { transition: transform 0.14s ease-out, opacity 0.14s ease-out; }
+.btn-top:active, .stat.cartera:active { opacity: 1; }
+
+/* ---- selector Mes/Año (y similares): la píldora se desliza de un lado al otro ---- */
+.seg { position: relative; isolation: isolate; }
+.seg::before {
+  content: ""; position: absolute; z-index: 0; top: 4px; bottom: 4px; left: 4px;
+  width: calc((100% - 8px) / 2); border-radius: 11px; background: var(--accent);
+  box-shadow: 0 2px 10px color-mix(in srgb, var(--accent) 40%, transparent);
+  transition: transform 0.38s cubic-bezier(0.32, 0.72, 0, 1);
+}
+.seg:has(button:last-child.on)::before { transform: translateX(100%); }
+.seg button { position: relative; z-index: 1; transition: color 0.25s ease, transform 0.12s ease-out; }
+.seg button.on { background: transparent; }
+.seg button.pulsado { transform: scale(0.96); }
+@media (prefers-reduced-motion: reduce) { .seg::before { transition-duration: 0.01ms; } }
