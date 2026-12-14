@@ -467,3 +467,11 @@ h1 { letter-spacing: -0.02em; }
 .seg button.on { background: transparent; }
 .seg button.pulsado { transform: scale(0.96); }
 @media (prefers-reduced-motion: reduce) { .seg::before { transition-duration: 0.01ms; } }
+
+/* ---- transición entre pestañas al tocar la barra inferior: deslizamiento continuo ---- */
+.page.from-r.tap { animation: pgRt 0.38s cubic-bezier(0.32, 0.72, 0, 1); }
+.page.from-l.tap { animation: pgLt 0.38s cubic-bezier(0.32, 0.72, 0, 1); }
+@keyframes pgRt { from { transform: translateX(26%); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes pgLt { from { transform: translateX(-26%); opacity: 0; } to { transform: none; opacity: 1; } }
+.head-row { justify-content: flex-end; margin-bottom: 16px; }
+.salida-clon .screen { animation: none !important; }
