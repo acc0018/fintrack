@@ -1,4 +1,4 @@
-import { useState, useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import { tipoLegible, contar } from "./extracto.js";
 import { leerArchivo, analizar, procesarExtracto, mapeoEsValido, parseFecha, parseImporte } from "./formatos.js";
 
@@ -1272,39 +1272,11 @@ function useVentanas() {
 
 /* ---------- páginas con deslizamiento entre pestañas ---------- */
 
-// Al cambiar de pestaña con los botones de abajo, la página que se va se desliza hacia un lado
-// (una copia suya) mientras la nueva entra desde el otro: así se ve un movimiento continuo.
-let salida = null;
-function capturaPagina(dir) {
-  salida = null;
-  if (reducido()) return;
-  const el = document.querySelector(".pages > .page");
-  if (!el) return;
-  const r = el.getBoundingClientRect();
-  const c = el.cloneNode(true);
-  c.setAttribute("class", "salida-clon");
-  c.style.cssText = `position:fixed;top:${r.top}px;left:${r.left}px;width:${r.width}px;height:${Math.min(r.height, window.innerHeight)}px;overflow:hidden;pointer-events:none;z-index:5;margin:0;`;
-  c.setAttribute("aria-hidden", "true");
-  salida = { c, dir };
-}
-
-function Paginas({ tab, orden, dir, tap, onCambiar, atras, children }) {
+function Paginas({ tab, orden, dir, onCambiar, atras, children }) {
   const ref = useRef(null);
   const st = useRef(null);
   const anim = useRef({ cancel: null, x: 0 });
   const idx = orden.indexOf(tab);
-  useLayoutEffect(() => {
-    const sa = salida; salida = null;
-    if (!sa) return;
-    document.body.appendChild(sa.c);
-    const a = sa.c.animate(
-      [{ transform: "translateX(0)", opacity: 1 }, { transform: `translateX(${-sa.dir * 26}%)`, opacity: 0 }],
-      { duration: 380, easing: "cubic-bezier(0.32, 0.72, 0, 1)", fill: "forwards" }
-    );
-    const quitar = () => sa.c.remove();
-    a.onfinish = quitar; a.oncancel = quitar;
-    return () => quitar();
-  }, [tab]);
   const pagina = () => ref.current && ref.current.firstElementChild;
 
   const poner = (el, x) => {
@@ -1364,7 +1336,7 @@ function Paginas({ tab, orden, dir, tap, onCambiar, atras, children }) {
       el.style.opacity = "0";
       setTimeout(() => {
         anim.current.cancel = null; anim.current.x = 0;
-        if (atras) { atras(); limpiar(el); el.style.transition = ""; } else onCambiar(orden[next], true);
+        if (atras) { atras(); limpiar(el); el.style.transition = ""; } else onCambiar(orden[next]);
       }, 110);
     } else {
       anim.current.cancel = resorte({ desde: x, hasta: 0, vel: v, response: 0.35, frame: (p) => poner(el, p), fin: () => limpiar(el) });
@@ -1373,7 +1345,7 @@ function Paginas({ tab, orden, dir, tap, onCambiar, atras, children }) {
 
   return (
     <div ref={ref} className="pages" onTouchStart={down} onTouchMove={move} onTouchEnd={() => fin(false)} onTouchCancel={() => fin(true)}>
-      <div key={tab} className={"page " + (dir > 0 ? "from-r" : dir < 0 ? "from-l" : "") + (tap ? " tap" : "")}>{children}</div>
+      <div key={tab} className={"page " + (dir > 0 ? "from-r" : dir < 0 ? "from-l" : "")}>{children}</div>
     </div>
   );
 }
@@ -2361,15 +2333,7 @@ export default function App() {
 
   const ORDEN = ["inicio", "gastos", "inversiones", "anadir", "ajustes"];
   // al cambiar de pestaña, la nueva entra deslizándose desde el lado que toca
-  const tapRef = useRef(false);
-  const irTab = (id, deslizado) => {
-    if (id === tab) return;
-    if (id !== "ajustes") setAjSec(null);
-    dirRef.current = Math.sign(ORDEN.indexOf(id) - ORDEN.indexOf(tab));
-    tapRef.current = !deslizado;
-    if (!deslizado) capturaPagina(dirRef.current);
-    setTab(id);
-  };
+  const irTab = (id) => { if (id !== "ajustes") setAjSec(null); dirRef.current = Math.sign(ORDEN.indexOf(id) - ORDEN.indexOf(tab)); setTab(id); };
 
   const tabs = [
     { id: "inicio", n: "Inicio", i: I.home },
@@ -2381,7 +2345,7 @@ export default function App() {
 
   return (
     <div className="app">
-      <Paginas tab={tab} orden={ORDEN} dir={dirRef.current} tap={tapRef.current} onCambiar={irTab} atras={tab === "ajustes" && ajSec ? () => setAjSec(null) : null}>
+      <Paginas tab={tab} orden={ORDEN} dir={dirRef.current} onCambiar={irTab} atras={tab === "ajustes" && ajSec ? () => setAjSec(null) : null}>
       {tab === "inicio" && (
         <Inicio
           movs={movs} inversiones={inversiones} irA={irTab} abrir={setAbierto} onReporte={onReporte}
@@ -2443,7 +2407,7 @@ export default function App() {
       )}
 
       <div className="tabbar">
-        <nav>
+        <nav style={{ "--i": Math.max(0, tabs.findIndex((t) => t.id === tab)) }}>
           {tabs.map((t) => (
             <button key={t.id} className={tab === t.id ? "on" : ""} onClick={() => { if (t.id === "ajustes" && tab === "ajustes") { setAjKey((k) => k + 1); setAjSec(null); } irTab(t.id); }}>
               {t.i}
