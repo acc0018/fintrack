@@ -2395,7 +2395,17 @@ export default function App() {
 
   const ORDEN = ["inicio", "gastos", "inversiones", "anadir", "ajustes"];
   // al cambiar de pestaña, la nueva entra deslizándose desde el lado que toca
-  const irTab = (id) => { if (id !== "ajustes") setAjSec(null); dirRef.current = Math.sign(ORDEN.indexOf(id) - ORDEN.indexOf(tab)); setTab(id); };
+  const irTab = (id) => {
+    if (id === tab) {
+      // tocar la pestaña en la que ya estás: vuelve arriba (y en Ajustes, al menú)
+      if (id === "ajustes") setAjSec(null);
+      window.scrollTo({ top: 0, behavior: reducido() ? "auto" : "smooth" });
+      return;
+    }
+    if (id !== "ajustes") setAjSec(null);
+    dirRef.current = Math.sign(ORDEN.indexOf(id) - ORDEN.indexOf(tab));
+    setTab(id);
+  };
 
   const tabs = [
     { id: "inicio", n: "Inicio", i: I.home },
