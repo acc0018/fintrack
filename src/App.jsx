@@ -1276,6 +1276,50 @@ function useVentanas() {
 
 /* ---------- páginas con deslizamiento entre pestañas ---------- */
 
+// Aviso con "Deshacer": se puede quitar deslizándolo hacia abajo (o con un toque rápido y fuerte hacia abajo)
+function Aviso({ toast, onDeshacer, onCerrar, onPausa, onReanudar }) {
+  const ref = useRef(null);
+  const g = useRef(null);
+  const mover = (y, transicion) => {
+    const el = ref.current; if (!el) return;
+    el.style.transition = transicion || "none";
+    el.style.transform = `translate(-50%, ${y}px)`;
+  };
+  const down = (e) => {
+    if (e.target.closest("button")) return;
+    g.current = { y0: e.clientY, t0: performance.now(), y: 0, v: 0, ult: [e.clientY, performance.now()] };
+    ref.current.style.animation = "none";
+    ref.current.setPointerCapture?.(e.pointerId);
+    onPausa();
+  };
+  const move = (e) => {
+    const d = g.current; if (!d) return;
+    const dy = e.clientY - d.y0;
+    const ahora = performance.now();
+    d.v = (e.clientY - d.ult[0]) / Math.max(1, ahora - d.ult[1]); d.ult = [e.clientY, ahora];
+    d.y = dy > 0 ? dy : -Math.sqrt(-dy) * 2.5; // hacia arriba, con goma elástica
+    mover(d.y);
+  };
+  const up = () => {
+    const d = g.current; if (!d) return;
+    g.current = null;
+    if (d.y > 36 || d.v > 0.6) {
+      mover(160, "transform 0.22s cubic-bezier(0.32,0.72,0,1), opacity 0.22s ease");
+      ref.current.style.opacity = "0";
+      setTimeout(onCerrar, 200);
+    } else {
+      mover(0, "transform 0.35s cubic-bezier(0.32,0.72,0,1)");
+      onReanudar();
+    }
+  };
+  return (
+    <div ref={ref} className="toast" role="status" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
+      <span>{toast.texto}</span>
+      <button onClick={onDeshacer}>Deshacer</button>
+    </div>
+  );
+}
+
 function Paginas({ tab, orden, dir, onCambiar, atras, children }) {
   const ref = useRef(null);
   const st = useRef(null);
@@ -2408,10 +2452,11 @@ export default function App() {
       )}
 
       {toast && (
-        <div className="toast" key={toast.id} role="status">
-          <span>{toast.texto}</span>
-          <button onClick={() => { toast.deshacer(); clearTimeout(toastT.current); setToast(null); }}>Deshacer</button>
-        </div>
+        <Aviso key={toast.id} toast={toast}
+          onDeshacer={() => { toast.deshacer(); clearTimeout(toastT.current); setToast(null); }}
+          onCerrar={() => { clearTimeout(toastT.current); setToast(null); }}
+          onPausa={() => clearTimeout(toastT.current)}
+          onReanudar={() => { clearTimeout(toastT.current); toastT.current = setTimeout(() => setToast(null), 3000); }} />
       )}
 
       {reporteAbierto && visible && <Reporte movs={movs} onClose={() => setReporteAbierto(false)} />}
