@@ -1056,7 +1056,7 @@ function DetalleExtracto({ it, onSave, onClose }) {
     __duplicado: "Se descarta: ya lo tienes apuntado.",
   };
 
-  function guardar(e) {
+  function guardar(e, pasar) {
     e.preventDefault();
     if (!valido) return;
     let patch;
@@ -1068,7 +1068,7 @@ function DetalleExtracto({ it, onSave, onClose }) {
     } else if (sel === "__ignorar") patch = { estado: "ignorar", etiqueta: "Ignorado" };
     else if (sel === "__inversion") patch = { estado: "inversion", etiqueta: "Inversión" };
     else patch = { estado: "duplicado", etiqueta: "Duplicado" };
-    onSave(it, patch, recordar && (esCat || sel === "__ignorar"));
+    onSave(it, patch, recordar && (esCat || sel === "__ignorar"), !!pasar && esCat);
   }
 
   const opcion = (k, texto) => (
@@ -1122,7 +1122,11 @@ function DetalleExtracto({ it, onSave, onClose }) {
           </label>
         )}
 
-        <button className="btn" style={{ marginTop: 14 }} disabled={!valido}>Guardar</button>
+        {esCat && (
+          <button type="button" className="btn" style={{ marginTop: 14 }} disabled={!valido} onClick={(e) => guardar(e, true)}>Pasar a la app</button>
+        )}
+        {esCat && <p className="sub" style={{ fontSize: 12.5, margin: "6px 2px 0", textAlign: "center" }}>Se apunta ya en tus movimientos y desaparece de esta lista.</p>}
+        <button className={"btn " + (esCat ? "ghost" : "")} style={{ marginTop: esCat ? 10 : 14 }} disabled={!valido}>Guardar en la lista</button>
         <button type="button" className="btn ghost" style={{ marginTop: 10 }} onClick={onClose}>Cancelar</button>
       </form>
     </div>
@@ -2230,7 +2234,7 @@ export default function App() {
   };
 
   // ---- importación de extractos ----
-  const decidirItem = (it, patch, recordar) => {
+  const decidirItem = (it, patch, recordar, pasar) => {
     const { importe, fecha, nota, titulo, ...estadoPatch } = patch;
     let items = borrador.items.map((x) => (x.id === it.id ? { ...x, ...patch } : x));
     if (recordar) {
@@ -2246,7 +2250,21 @@ export default function App() {
           : x
       );
     }
-    setBorrador({ ...borrador, items });
+    if (pasar) {
+      // el movimiento entra ya en la app y sale de la lista; si cancelas la importación, se queda
+      const x = items.find((i) => i.id === it.id);
+      const nuevo = {
+        id: "tr-" + x.id, fecha: x.fecha, importe: Math.abs(x.importe), tipo: x.importe < 0 ? "gasto" : "ingreso",
+        categoria: x.categoria, titulo: x.titulo || x.nombre, nota: x.nota && x.nota !== x.nombre ? x.nota : "", comercio: x.clave,
+        ...(x.compensa ? { compensa: x.compensa } : {}),
+      };
+      const antes = { m: movsRaw, v: vistos, b: borrador };
+      const resto = items.filter((i) => i.id !== it.id);
+      setMovsRaw(ordenar([nuevo, ...movs]));
+      setVistos([...vistos, x.id]);
+      setBorrador(resto.length ? { ...borrador, items: resto } : null);
+      avisar("Pasado a tus movimientos", () => { setMovsRaw(antes.m); setVistos(antes.v); setBorrador(antes.b); });
+    } else setBorrador({ ...borrador, items });
     setItemAbierto(null);
   };
 
