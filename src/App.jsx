@@ -1036,7 +1036,7 @@ function ImportarExtracto({ reglas, vistos, movs, borrador, setBorrador, onConfi
   );
 }
 
-function DetalleExtracto({ it, onSave, onClose }) {
+function DetalleExtracto({ it, onSave, onQuitar, onClose }) {
   const gasto = it.importe < 0;
   const lista = gasto ? CATS : INGRESO_CATS;
   const [sel, setSel] = useState(it.estado === "importar" ? it.categoria : it.estado === "duda" ? null : "__" + it.estado);
@@ -1127,6 +1127,7 @@ function DetalleExtracto({ it, onSave, onClose }) {
         )}
         {esCat && <p className="sub" style={{ fontSize: 12.5, margin: "6px 2px 0", textAlign: "center" }}>Se apunta ya en tus movimientos y desaparece de esta lista.</p>}
         <button className={"btn " + (esCat ? "ghost" : "")} style={{ marginTop: esCat ? 10 : 14 }} disabled={!valido}>Guardar en la lista</button>
+        <button type="button" className="btn danger" style={{ marginTop: 10 }} onClick={() => onQuitar(it)}>Eliminar de la lista</button>
         <button type="button" className="btn ghost" style={{ marginTop: 10 }} onClick={onClose}>Cancelar</button>
       </form>
     </div>
@@ -1318,6 +1319,20 @@ function Aviso({ toast, onDeshacer, onCerrar, onPausa, onReanudar }) {
       <button onClick={onDeshacer}>Deshacer</button>
     </div>
   );
+}
+
+// sube al principio en ~0,25 s (el "smooth" nativo tarda más cuanto más abajo estés)
+function subirArriba() {
+  const y0 = window.scrollY;
+  if (y0 <= 0) return;
+  if (reducido()) { window.scrollTo(0, 0); return; }
+  const dur = 260, t0 = performance.now();
+  const paso = (t) => {
+    const k = Math.min(1, (t - t0) / dur);
+    window.scrollTo(0, y0 * (1 - (1 - Math.pow(1 - k, 3))));
+    if (k < 1) requestAnimationFrame(paso);
+  };
+  requestAnimationFrame(paso);
 }
 
 function Paginas({ tab, orden, dir, onCambiar, atras, children }) {
@@ -1957,6 +1972,25 @@ function EditarRegla({ nombre, regla, onSave, onDelete, onClose }) {
   );
 }
 
+function PaginaImportados({ vistos, setVistos, movs }) {
+  const vigentes = movs.filter((m) => String(m.id).startsWith("tr-")).map((m) => String(m.id).slice(3));
+  const olvidables = vistos.filter((v) => !vigentes.includes(v)).length;
+  const [seguro, setSeguro] = useState(false);
+  return (
+    <>
+      <p className="sub" style={{ fontSize: 14, lineHeight: 1.45 }}>
+        Para no apuntar dos veces lo mismo, la app recuerda los movimientos de los extractos que ya has importado, incluidos los que ignoraste o descartaste, aunque luego borres los movimientos.
+        Si vuelves a subir un CSV y todo sale como “Duplicado”, olvida aquí lo recordado y se podrá importar de nuevo.
+      </p>
+      <div className="card"><b>{vistos.length}</b> movimientos recordados · <b>{olvidables}</b> ya sin movimiento en la app</div>
+      <button className="btn danger" style={{ marginTop: 14 }} disabled={!olvidables} onClick={() => (seguro ? (setVistos(vistos.filter((v) => vigentes.includes(v))), setSeguro(false)) : setSeguro(true))}>
+        {seguro ? "¿Seguro? Olvidar" : "Olvidar los que ya no tengo apuntados"}
+      </button>
+      <p className="sub" style={{ fontSize: 12.5, marginTop: 10 }}>Tus movimientos actuales no se tocan, y los que sigas teniendo en la app se seguirán detectando como duplicados.</p>
+    </>
+  );
+}
+
 function PaginaReglas({ reglas, setReglas, movs }) {
   const [editando, setEditando] = useState(null);
   const [menu, setMenu] = useState(false);
@@ -2044,7 +2078,7 @@ function PaginaReglas({ reglas, setReglas, movs }) {
   );
 }
 
-function Ajustes({ sec, setSec, tema, setTema, etiquetas, setEtiquetas, catsExtra, setCatsExtra, catsBorradas, setCatsBorradas, onBorrarCat, movs, datosCopia, ultimaCopia, setUltimaCopia, pin, setPin, reglas, setReglas }) {
+function Ajustes({ sec, setSec, tema, setTema, etiquetas, setEtiquetas, catsExtra, setCatsExtra, catsBorradas, setCatsBorradas, onBorrarCat, movs, datosCopia, ultimaCopia, setUltimaCopia, pin, setPin, reglas, setReglas, vistos, setVistos }) {
   const volver = () => setSec(null);
   const temaN = (TEMAS.find((t) => t.id === tema) || TEMAS[0]).n;
   const nCats = CATS.length + INGRESO_CATS.length + 1;
@@ -2057,6 +2091,7 @@ function Ajustes({ sec, setSec, tema, setTema, etiquetas, setEtiquetas, catsExtr
   );
   if (sec === "copia") return <Subpagina titulo="Copia de seguridad" onBack={volver}><PaginaCopia datos={datosCopia} ultima={ultimaCopia} setUltima={setUltimaCopia} /></Subpagina>;
   if (sec === "pin") return <Subpagina titulo="Código de privacidad" onBack={volver}><PaginaPin pin={pin} setPin={setPin} /></Subpagina>;
+  if (sec === "importados") return <Subpagina titulo="Extractos importados" onBack={volver}><PaginaImportados vistos={vistos} setVistos={setVistos} movs={movs} /></Subpagina>;
   if (sec === "reglas") return <Subpagina titulo="Reglas aprendidas" onBack={volver}><PaginaReglas reglas={reglas} setReglas={setReglas} movs={movs} /></Subpagina>;
 
   const dias = ultimaCopia === null ? null : diasDesde(ultimaCopia);
@@ -2064,6 +2099,7 @@ function Ajustes({ sec, setSec, tema, setTema, etiquetas, setEtiquetas, catsExtr
     ["tema", "🎨", "Tema", temaN],
     ["etiquetas", "🏷️", "Categorías", `${nCats} categorías`],
     ["reglas", "🧠", "Reglas aprendidas", `${Object.keys(reglas).length} guardadas`],
+    ["importados", "🧾", "Extractos importados", `${vistos.length} recordados`],
     ["copia", "💾", "Copia de seguridad", dias === null ? "Aún sin copias" : dias <= 0 ? "Última: hoy" : `Última: hace ${dias} ${dias === 1 ? "día" : "días"}`],
     ["pin", "🔒", "Código de privacidad", "Cambiar el código"],
   ];
@@ -2312,6 +2348,15 @@ export default function App() {
     setItemAbierto(null);
   };
 
+  // quita un movimiento de la lista del extracto (no se apunta en la app)
+  const quitarItem = (it) => {
+    const antes = borrador;
+    const resto = borrador.items.filter((x) => x.id !== it.id);
+    setBorrador(resto.length ? { ...borrador, items: resto } : null);
+    setItemAbierto(null);
+    avisar("Quitado de la lista", () => setBorrador(antes));
+  };
+
   const confirmarImportacion = (b) => {
     const nuevos = b.items
       .filter((i) => i.estado === "importar")
@@ -2321,7 +2366,7 @@ export default function App() {
         ...(i.compensa ? { compensa: i.compensa } : {}),
       }));
     setMovsRaw(ordenar([...nuevos, ...movs]));
-    setVistos([...vistos, ...b.items.map((i) => i.id)]);
+    setVistos([...vistos, ...b.items.filter((i) => i.estado !== "inversion").map((i) => i.id)]);
     setBorrador(null);
   };
 
@@ -2399,7 +2444,7 @@ export default function App() {
     if (id === tab) {
       // tocar la pestaña en la que ya estás: vuelve arriba (y en Ajustes, al menú)
       if (id === "ajustes") setAjSec(null);
-      window.scrollTo({ top: 0, behavior: reducido() ? "auto" : "smooth" });
+      subirArriba();
       return;
     }
     if (id !== "ajustes") setAjSec(null);
@@ -2440,7 +2485,7 @@ export default function App() {
           tema={tema} setTema={setTema} etiquetas={etiquetas} setEtiquetas={setEtiquetas}
           catsExtra={catsExtra} setCatsExtra={setCatsExtra} catsBorradas={catsBorradas} setCatsBorradas={setCatsBorradas} onBorrarCat={borrarCategoria} movs={movs}
           datosCopia={{ gastos: movsRaw, inversiones, efectivoBase, reglas, vistos, etiquetas, catsExtra, catsBorradas, perfilesBanco: perfiles, tema }}
-          ultimaCopia={ultimaCopia} setUltimaCopia={setUltimaCopia} pin={pin} setPin={setPin} reglas={reglas} setReglas={setReglas}
+          ultimaCopia={ultimaCopia} setUltimaCopia={setUltimaCopia} pin={pin} setPin={setPin} reglas={reglas} setReglas={setReglas} vistos={vistos} setVistos={setVistos}
         />
       )}
       </Paginas>
@@ -2450,7 +2495,7 @@ export default function App() {
       )}
 
       {itemAbierto && (
-        <DetalleExtracto key={itemAbierto.id} it={itemAbierto} onSave={decidirItem} onClose={() => setItemAbierto(null)} />
+        <DetalleExtracto key={itemAbierto.id} it={itemAbierto} onSave={decidirItem} onQuitar={quitarItem} onClose={() => setItemAbierto(null)} />
       )}
 
       {pinCb && (
