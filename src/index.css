@@ -483,3 +483,5 @@ h1 { letter-spacing: -0.02em; }
 .tabbar button { transition: transform 0.12s ease-out, opacity 0.12s ease-out, color 0.25s ease; }
 .tabbar button svg { transition: color 0.25s ease; }
 @media (prefers-reduced-motion: reduce) { .tabbar nav::before { transition-duration: 0.01ms; } }
+
+.h1-solo { margin-bottom: 16px; }

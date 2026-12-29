@@ -424,8 +424,7 @@ function Anadir({ anadirGastos, irA, reglas, vistos, movs, borrador, setBorrador
 
   return (
     <div className="screen">
-      <h1>Añadir movimiento</h1>
-      <p className="sub">Manualmente o desde un extracto del banco</p>
+      <h1 className="h1-solo">Añadir movimiento</h1>
 
       <div className="seg">
         <button className={modo === "manual" ? "on" : ""} onClick={() => setModo("manual")}>✍️ Manual</button>
@@ -517,8 +516,7 @@ function Inversiones({ inversiones, setInversiones, onAnadir, onBorrar }) {
 
   return (
     <div className="screen">
-      <h1>Inversiones</h1>
-      <p className="sub">Tu cartera y su evolución</p>
+      <h1 className="h1-solo">Inversiones</h1>
 
       <div className="hero">
         <div className="label">Valor actual de la cartera</div>
@@ -644,8 +642,7 @@ function Gastos({ movs, abrir, onReset, onBorrar }) {
 
   return (
     <div className="screen">
-      <h1>Gastos</h1>
-      <p className="sub">Cuánto gastas y en qué</p>
+      <h1 className="h1-solo">Gastos</h1>
 
       <div className="seg">
         <button className={modo === "mes" ? "on" : ""} onClick={() => setModo("mes")}>Mes</button>
@@ -2084,8 +2081,7 @@ function Ajustes({ sec, setSec, tema, setTema, etiquetas, setEtiquetas, catsExtr
   ];
   return (
     <div className="screen">
-      <h1>Ajustes</h1>
-      <p className="sub">Personaliza la app a tu gusto</p>
+      <h1 className="h1-solo">Ajustes</h1>
       <div className="card" style={{ padding: "4px 16px" }}>
         {items.map(([id, e, t, sub]) => (
           <div key={id} className="row click" role="button" onClick={() => setSec(id)}>
@@ -2515,7 +2511,7 @@ export default function App() {
       <div className="tabbar">
         <nav style={{ "--i": Math.max(0, tabs.findIndex((t) => t.id === tab)) }}>
           {tabs.map((t) => (
-            <button key={t.id} className={tab === t.id ? "on" : ""} onClick={() => { if (t.id === "ajustes" && tab === "ajustes") { setAjKey((k) => k + 1); setAjSec(null); } irTab(t.id); }}>
+            <button key={t.id} className={tab === t.id ? "on" : ""} onClick={() => { if (t.id === "ajustes" && tab === "ajustes" && ajSec) { setAjKey((k) => k + 1); setAjSec(null); } irTab(t.id); }}>
               {t.i}
               {t.n}
             </button>
