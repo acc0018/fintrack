@@ -1766,7 +1766,7 @@ function PaginaEtiquetas({ movs, etiquetas, setEtiquetas, catsExtra, setCatsExtr
   );
 }
 
-const CLAVES_COPIA = ["gastos", "inversiones", "efectivoBase", "reglas", "vistos", "etiquetas", "catsExtra", "catsBorradas", "perfilesBanco", "tema"];
+const CLAVES_COPIA = ["gastos", "inversiones", "efectivoBase", "reglas", "vistos", "etiquetas", "catsExtra", "catsBorradas", "perfilesBanco", "vistosInfo", "tema"];
 
 // Mezcla: se conserva todo lo que ya tienes y se añade de la copia lo que falta.
 // Si algo está en los dos sitios (mismo id o misma regla), manda lo de la app.
@@ -1785,7 +1785,7 @@ function mezclar(a, b) {
   const etiquetas = { ...(b.etiquetas || {}), ...a.etiquetas };
   gastos.sort((x, y) => y.fecha.localeCompare(x.fecha));
   return {
-    datos: { gastos, inversiones, efectivoBase: a.efectivoBase, reglas, vistos, etiquetas, catsExtra, catsBorradas: a.catsBorradas, perfilesBanco: { ...(b.perfilesBanco || {}), ...(a.perfilesBanco || {}) }, tema: a.tema },
+    datos: { gastos, inversiones, efectivoBase: a.efectivoBase, reglas, vistos, etiquetas, catsExtra, catsBorradas: a.catsBorradas, perfilesBanco: { ...(b.perfilesBanco || {}), ...(a.perfilesBanco || {}) }, vistosInfo: { ...(b.vistosInfo || {}), ...(a.vistosInfo || {}) }, tema: a.tema },
     nuevos: { gastos: ng, repetidos: (b.gastos || []).length - ng, inversiones: ni, reglas: nr, categorias: nc },
   };
 }
@@ -1972,21 +1972,57 @@ function EditarRegla({ nombre, regla, onSave, onDelete, onClose }) {
   );
 }
 
-function PaginaImportados({ vistos, setVistos, movs }) {
-  const vigentes = movs.filter((m) => String(m.id).startsWith("tr-")).map((m) => String(m.id).slice(3));
-  const olvidables = vistos.filter((v) => !vigentes.includes(v)).length;
+const infoVisto = (i) => ({ f: i.fecha, n: i.titulo || i.nombre, i: i.importe, e: i.estado });
+
+function PaginaImportados({ vistos, setVistos, movs, info, setInfo }) {
+  const enApp = new Set(movs.filter((m) => String(m.id).startsWith("tr-")).map((m) => String(m.id).slice(3)));
   const [seguro, setSeguro] = useState(false);
+  const ETQ = { importar: "Apuntado en la app", ignorar: "Ignorado", duda: "Sin decidir", duplicado: "Duplicado" };
+  const filas = vistos.map((id) => {
+    const m = movs.find((x) => x.id === "tr-" + id);
+    const i = info[id];
+    if (m) return { id, n: m.titulo || m.nota || "Movimiento", f: m.fecha, imp: m.tipo === "gasto" ? -m.importe : m.importe, est: "En la app", activo: true };
+    if (i) return { id, n: i.n, f: i.f, imp: i.i, est: ETQ[i.e] || "Importado", activo: false };
+    return { id, n: "Sin detalles", f: "", imp: null, est: "Importado antes de poder verse", activo: false };
+  }).sort((a, b) => (b.f || "").localeCompare(a.f || ""));
+  const olvidables = filas.filter((f) => !f.activo).length;
+  const olvidar = (id) => {
+    setVistos(vistos.filter((v) => v !== id));
+    const n = { ...info }; delete n[id]; setInfo(n);
+  };
   return (
     <>
       <p className="sub" style={{ fontSize: 14, lineHeight: 1.45 }}>
-        Para no apuntar dos veces lo mismo, la app recuerda los movimientos de los extractos que ya has importado, incluidos los que ignoraste o descartaste, aunque luego borres los movimientos.
-        Si vuelves a subir un CSV y todo sale como “Duplicado”, olvida aquí lo recordado y se podrá importar de nuevo.
+        Para no apuntar dos veces lo mismo, la app recuerda los movimientos de los extractos que ya has importado, incluidos los que ignoraste, aunque luego los borres.
+        Si vuelves a subir un CSV y algo sale como “Duplicado”, olvídalo aquí y se podrá importar de nuevo.
       </p>
-      <div className="card"><b>{vistos.length}</b> movimientos recordados · <b>{olvidables}</b> ya sin movimiento en la app</div>
-      <button className="btn danger" style={{ marginTop: 14 }} disabled={!olvidables} onClick={() => (seguro ? (setVistos(vistos.filter((v) => vigentes.includes(v))), setSeguro(false)) : setSeguro(true))}>
-        {seguro ? "¿Seguro? Olvidar" : "Olvidar los que ya no tengo apuntados"}
+      <div className="card"><b>{filas.length}</b> recordados · <b>{olvidables}</b> se pueden olvidar</div>
+      <button className="btn danger" style={{ margin: "14px 0 6px" }} disabled={!olvidables} onClick={() => {
+        if (!seguro) { setSeguro(true); return; }
+        const quitar = new Set(filas.filter((f) => !f.activo).map((f) => f.id));
+        setVistos(vistos.filter((v) => !quitar.has(v)));
+        setInfo(Object.fromEntries(Object.entries(info).filter(([k]) => !quitar.has(k))));
+        setSeguro(false);
+      }}>
+        {seguro ? "¿Seguro? Olvidar todos" : "Olvidar todos los que ya no tengo en la app"}
       </button>
-      <p className="sub" style={{ fontSize: 12.5, marginTop: 10 }}>Tus movimientos actuales no se tocan, y los que sigas teniendo en la app se seguirán detectando como duplicados.</p>
+      {filas.length > 0 && (
+        <div className="card" style={{ padding: "4px 16px", marginTop: 12 }}>
+          {filas.map((f) => (
+            <div key={f.id} className="row">
+              <div className="mid">
+                <div className="t">{f.n}</div>
+                <div className="s">{f.f ? fechaCorta(f.f) + " · " : ""}{f.est}</div>
+              </div>
+              {f.imp !== null && <div className={"amt " + (f.imp < 0 ? "" : "pos")}>{f.imp < 0 ? "−" : "+"}{eur(Math.abs(f.imp))}</div>}
+              {f.activo
+                ? <span style={{ width: 70 }} />
+                : <button className="chip" style={{ marginLeft: 10 }} onClick={() => olvidar(f.id)}>Olvidar</button>}
+            </div>
+          ))}
+        </div>
+      )}
+      <p className="sub" style={{ fontSize: 12.5, marginTop: 10 }}>Los que siguen en tu app no se pueden olvidar mientras existan: si no, se apuntarían dos veces al volver a subir el CSV.</p>
     </>
   );
 }
@@ -2078,7 +2114,7 @@ function PaginaReglas({ reglas, setReglas, movs }) {
   );
 }
 
-function Ajustes({ sec, setSec, tema, setTema, etiquetas, setEtiquetas, catsExtra, setCatsExtra, catsBorradas, setCatsBorradas, onBorrarCat, movs, datosCopia, ultimaCopia, setUltimaCopia, pin, setPin, reglas, setReglas, vistos, setVistos }) {
+function Ajustes({ sec, setSec, tema, setTema, etiquetas, setEtiquetas, catsExtra, setCatsExtra, catsBorradas, setCatsBorradas, onBorrarCat, movs, datosCopia, ultimaCopia, setUltimaCopia, pin, setPin, reglas, setReglas, vistos, setVistos, vistosInfo, setVistosInfo }) {
   const volver = () => setSec(null);
   const temaN = (TEMAS.find((t) => t.id === tema) || TEMAS[0]).n;
   const nCats = CATS.length + INGRESO_CATS.length + 1;
@@ -2091,7 +2127,7 @@ function Ajustes({ sec, setSec, tema, setTema, etiquetas, setEtiquetas, catsExtr
   );
   if (sec === "copia") return <Subpagina titulo="Copia de seguridad" onBack={volver}><PaginaCopia datos={datosCopia} ultima={ultimaCopia} setUltima={setUltimaCopia} /></Subpagina>;
   if (sec === "pin") return <Subpagina titulo="Código de privacidad" onBack={volver}><PaginaPin pin={pin} setPin={setPin} /></Subpagina>;
-  if (sec === "importados") return <Subpagina titulo="Extractos importados" onBack={volver}><PaginaImportados vistos={vistos} setVistos={setVistos} movs={movs} /></Subpagina>;
+  if (sec === "importados") return <Subpagina titulo="Extractos importados" onBack={volver}><PaginaImportados vistos={vistos} setVistos={setVistos} movs={movs} info={vistosInfo} setInfo={setVistosInfo} /></Subpagina>;
   if (sec === "reglas") return <Subpagina titulo="Reglas aprendidas" onBack={volver}><PaginaReglas reglas={reglas} setReglas={setReglas} movs={movs} /></Subpagina>;
 
   const dias = ultimaCopia === null ? null : diasDesde(ultimaCopia);
@@ -2246,6 +2282,7 @@ export default function App() {
   const [catsExtra, setCatsExtra] = useLocal("catsExtra", []);
   const [catsBorradas, setCatsBorradas] = useLocal("catsBorradas", []);
   const [perfiles, setPerfiles] = useLocal("perfilesBanco", {});
+  const [vistosInfo, setVistosInfo] = useLocal("vistosInfo", {});
   const [ajKey, setAjKey] = useState(0);
   const [toast, setToast] = useState(null);
   const toastT = useRef(null);
@@ -2342,6 +2379,7 @@ export default function App() {
       const resto = items.filter((i) => i.id !== it.id);
       setMovsRaw(ordenar([nuevo, ...movs]));
       setVistos([...vistos, x.id]);
+      setVistosInfo({ ...vistosInfo, [x.id]: infoVisto(x) });
       setBorrador(resto.length ? { ...borrador, items: resto } : null);
       avisar("Pasado a tus movimientos", () => { setMovsRaw(antes.m); setVistos(antes.v); setBorrador(antes.b); });
     } else setBorrador({ ...borrador, items });
@@ -2366,7 +2404,9 @@ export default function App() {
         ...(i.compensa ? { compensa: i.compensa } : {}),
       }));
     setMovsRaw(ordenar([...nuevos, ...movs]));
-    setVistos([...vistos, ...b.items.filter((i) => i.estado !== "inversion").map((i) => i.id)]);
+    const recordar = b.items.filter((i) => i.estado !== "inversion");
+    setVistos([...vistos, ...recordar.map((i) => i.id)]);
+    setVistosInfo({ ...vistosInfo, ...Object.fromEntries(recordar.map((i) => [i.id, infoVisto(i)])) });
     setBorrador(null);
   };
 
@@ -2484,8 +2524,8 @@ export default function App() {
           key={ajKey} sec={ajSec} setSec={setAjSec}
           tema={tema} setTema={setTema} etiquetas={etiquetas} setEtiquetas={setEtiquetas}
           catsExtra={catsExtra} setCatsExtra={setCatsExtra} catsBorradas={catsBorradas} setCatsBorradas={setCatsBorradas} onBorrarCat={borrarCategoria} movs={movs}
-          datosCopia={{ gastos: movsRaw, inversiones, efectivoBase, reglas, vistos, etiquetas, catsExtra, catsBorradas, perfilesBanco: perfiles, tema }}
-          ultimaCopia={ultimaCopia} setUltimaCopia={setUltimaCopia} pin={pin} setPin={setPin} reglas={reglas} setReglas={setReglas} vistos={vistos} setVistos={setVistos}
+          datosCopia={{ gastos: movsRaw, inversiones, efectivoBase, reglas, vistos, etiquetas, catsExtra, catsBorradas, perfilesBanco: perfiles, vistosInfo, tema }}
+          ultimaCopia={ultimaCopia} setUltimaCopia={setUltimaCopia} pin={pin} setPin={setPin} reglas={reglas} setReglas={setReglas} vistos={vistos} setVistos={setVistos} vistosInfo={vistosInfo} setVistosInfo={setVistosInfo}
         />
       )}
       </Paginas>
