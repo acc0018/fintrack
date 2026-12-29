@@ -1415,6 +1415,8 @@ function Paginas({ tab, orden, dir, onCambiar, atras, children }) {
 const pad2 = (n) => String(n).padStart(2, "0");
 
 function Reporte({ movs, onClose }) {
+  const [verIng, setVerIng] = useState(false); // los ingresos empiezan ocultos; el ojo los muestra sin pedir código
+  const oc = (txt, mask = "****** €") => (verIng ? txt : mask);
   const [per, setPer] = useState("anio"); // "anio" = este año · "ultimo" = últimos 12 meses
   const refR = useRef(null);
   const gR = useRef(null);
@@ -1500,9 +1502,13 @@ function Reporte({ movs, onClose }) {
 
         <div className="grid2" style={{ marginTop: 0 }}>
           <div className="card stat"><div className="k">Total gastado</div><div className="v">{eur(totalGasto)}</div></div>
-          <div className="card stat"><div className="k">Total recibido</div><div className="v pos">{eur(totalIngresos)}</div></div>
-          <div className="card stat"><div className="k">Total ahorrado</div><div className={"v " + (ahorrado >= 0 ? "pos" : "neg")}>{ahorrado >= 0 ? "" : "−"}{eur(Math.abs(ahorrado))}</div></div>
-          <div className="card stat"><div className="k">Tasa de ahorro</div><div className={"v " + (tasa !== null && tasa < 0 ? "neg" : "")}>{tasa === null ? "—" : `${tasa.toFixed(0)}%`}</div></div>
+          <div className="card stat">
+            <div className="k">Total recibido</div>
+            <button className="eye" onClick={() => setVerIng(!verIng)} aria-label={verIng ? "Ocultar ingresos" : "Mostrar ingresos"}>{verIng ? I.eye : I.eyeOff}</button>
+            <div className={"v " + (verIng ? "pos" : "")}>{oc(eur(totalIngresos))}</div>
+          </div>
+          <div className="card stat"><div className="k">Total ahorrado</div><div className={"v " + (verIng ? (ahorrado >= 0 ? "pos" : "neg") : "")}>{oc(`${ahorrado >= 0 ? "" : "−"}${eur(Math.abs(ahorrado))}`)}</div></div>
+          <div className="card stat"><div className="k">Tasa de ahorro</div><div className={"v " + (verIng && tasa !== null && tasa < 0 ? "neg" : "")}>{oc(tasa === null ? "—" : `${tasa.toFixed(0)}%`, "***")}</div></div>
         </div>
         <p className="sub" style={{ fontSize: 12.5, margin: "8px 4px 0" }}>Ahorrado = ingresos − gastos del periodo; incluye lo que has invertido. Los Bizum recibidos ya se han restado de los gastos.</p>
 
@@ -1512,7 +1518,7 @@ function Reporte({ movs, onClose }) {
             <div className="cat-bar" key={x.etq}>
               <div className="h"><span style={{ textTransform: "capitalize" }}>{x.etq}</span><b>{eur(x.gasto)}</b></div>
               <div className="track"><i style={{ width: `${Math.max(0, x.gasto / maxMes) * 100}%`, background: "var(--accent)" }} /></div>
-              {x.ingreso > 0.005 && <div className="s" style={{ color: "var(--muted)", fontSize: 12, marginTop: 4 }}>Ingresos: {eur(x.ingreso)}</div>}
+              {x.ingreso > 0.005 && <div className="s" style={{ color: "var(--muted)", fontSize: 12, marginTop: 4 }}>Ingresos: {oc(eur(x.ingreso))}</div>}
             </div>
           ))}
           <div className="kv"><span>Media al mes</span><b>{mediaGasto === null ? "—" : eur(mediaGasto)}</b></div>
@@ -1533,10 +1539,10 @@ function Reporte({ movs, onClose }) {
           {ingLista.length === 0 && bizum === 0 ? <div className="empty">Sin ingresos en este periodo</div> : (
             <>
               {ingLista.map(([n, v]) => (
-                <div className="kv" key={n}><span>{catOf(n).e} {nCat(n)}</span><b className="pos">{eur(v)}</b></div>
+                <div className="kv" key={n}><span>{catOf(n).e} {nCat(n)}</span><b className={verIng ? "pos" : ""}>{oc(eur(v))}</b></div>
               ))}
-              {bizum > 0 && <div className="kv"><span>🤝 Bizum recibido <small style={{ color: "var(--muted)" }}>(compensa gastos)</small></span><b>{eur(bizum)}</b></div>}
-              <div className="kv"><span>Media de ingresos al mes</span><b>{mediaIngreso === null ? "—" : eur(mediaIngreso)}</b></div>
+              {bizum > 0 && <div className="kv"><span>🤝 Bizum recibido <small style={{ color: "var(--muted)" }}>(compensa gastos)</small></span><b>{oc(eur(bizum))}</b></div>}
+              <div className="kv"><span>Media de ingresos al mes</span><b>{mediaIngreso === null ? "—" : oc(eur(mediaIngreso))}</b></div>
             </>
           )}
         </div>
@@ -2420,7 +2426,7 @@ export default function App() {
     visible ? setCarteraAbierta(true) : pedirPin(() => { setVisible(true); setCarteraAbierta(true); });
 
   const onReporte = () =>
-    visible ? setReporteAbierto(true) : pedirPin(() => { setVisible(true); setReporteAbierto(true); });
+    visible ? setReporteAbierto(true) : pedirPin(() => setReporteAbierto(true));
 
   const ORDEN = ["inicio", "gastos", "inversiones", "anadir", "ajustes"];
   // al cambiar de pestaña, la nueva entra deslizándose desde el lado que toca
@@ -2498,7 +2504,7 @@ export default function App() {
           onReanudar={() => { clearTimeout(toastT.current); toastT.current = setTimeout(() => setToast(null), 3000); }} />
       )}
 
-      {reporteAbierto && visible && <Reporte movs={movs} onClose={() => setReporteAbierto(false)} />}
+      {reporteAbierto && <Reporte movs={movs} onClose={() => setReporteAbierto(false)} />}
 
       {carteraAbierta && visible && (
         <CarteraSheet

@@ -485,3 +485,4 @@ h1 { letter-spacing: -0.02em; }
 @media (prefers-reduced-motion: reduce) { .tabbar nav::before { transition-duration: 0.01ms; } }
 
 .h1-solo { margin-bottom: 16px; }
+.reporte .stat { position: relative; }
