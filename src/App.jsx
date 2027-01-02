@@ -935,7 +935,7 @@ function ImportarExtracto({ reglas, vistos, movs, borrador, setBorrador, onConfi
     : filtro === "decidir" ? i.estado === "duda"
     : filtro === "importar" ? i.estado === "importar"
     : i.estado !== "importar" && i.estado !== "duda"
-  );
+  ).reverse().sort((a, b) => a.fecha.localeCompare(b.fecha)); // cronológico: principio de mes arriba
 
   function confirmar() {
     setHecho({ n: c.importar, descartados });
@@ -1576,6 +1576,7 @@ const TEMAS = [
   { id: "oscuro", n: "Oscuro", bg: "#0f1222", card: "#1a1e36", ac: "#7c5cff" },
   { id: "claro", n: "Claro", bg: "#f3f4fa", card: "#ffffff", ac: "#6a4cf0" },
   { id: "medianoche", n: "Medianoche", bg: "#000000", card: "#141418", ac: "#19c3a6" },
+  { id: "arena", n: "Arena cálida", bg: "#F6F1EA", card: "#FFFDF9", ac: "#C2410C" },
 ];
 
 const EMOJIS = ["❤️","💕","🎁","🌹","🎬","🎮","🍻","🍕","🍽️","☕","🎵","✈️","💪","🏃","🧘","💊","🩺","🦷","👕","👟","👜","🕶️","💄","✨","🛒","🧾","🚗","⛽","🚆","🏠","📱","💻","📚","🎓","🐶","🌴","🎉","💼","🤝","💰","🏦","📈"];

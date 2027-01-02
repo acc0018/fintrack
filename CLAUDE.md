@@ -27,7 +27,7 @@ PWA personal (iPhone) para seguir gastos, ingresos e inversiones. Idioma de la a
 
 ## Estilo y UX (iOS)
 - Estética Apple: muelles críticamente amortiguados, objetivos táctiles ≥44 pt, feedback al pulsar (clase `pulsado`), hojas que se cierran arrastrando hacia abajo, deslizar entre pestañas y para volver atrás.
-- Respetar "Reducir movimiento", "Aumentar contraste" y "Reducir transparencia". Tres temas: oscuro, claro y medianoche; todo color debe usar variables CSS.
+- Respetar "Reducir movimiento", "Aumentar contraste" y "Reducir transparencia". Cuatro temas: oscuro, claro, medianoche y arena cálida (`[data-tema="arena"]`, acento #C2410C, fuente Bricolage Grotesque); todo color debe usar variables CSS.
 - No poner `will-change`/`transform` en `.page` (rompe `position: fixed` de las hojas).
 - Selectores de 2 opciones (`.seg`) y la barra inferior usan una píldora deslizante por CSS.
 

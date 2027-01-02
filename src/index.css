@@ -30,6 +30,23 @@
   --hero: linear-gradient(135deg, #0e8f7e 0%, #1572c9 60%, #5ad7ff 130%); --glow: rgba(25, 195, 166, 0.3);
 }
 
+[data-tema="arena"] {
+  --bg: #F6F1EA; --card: #FFFDF9; --card2: #F3ECE2; --text: #2A211B; --muted: #6E6157;
+  --accent: #C2410C; --accent2: #9A3412; --good: #3F7D20; --bad: #BE123C;
+  --line: #EAE0D3; --line2: #DDD0BF;
+  --bar: #FFFDF9; --baron: #9A3412; --glow: rgba(194, 65, 12, 0.22);
+  --hero: #C2410C; --radius: 26px;
+}
+[data-tema="arena"] body, [data-tema="arena"] button, [data-tema="arena"] input, [data-tema="arena"] select {
+  font-family: "Bricolage Grotesque", -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
+}
+[data-tema="arena"] .card { border: 1px solid var(--line); }
+[data-tema="arena"] .tabbar nav { border: 1px solid var(--line); box-shadow: 0 10px 30px rgba(42, 33, 27, 0.10); }
+[data-tema="arena"] .tabbar nav::before { background: #FBE3D5; }
+[data-tema="arena"] .tabbar button.on { color: var(--baron); }
+[data-tema="arena"] .btn-top { background: #2A211B; color: #F6F1EA; }
+[data-tema="arena"] .hero { color: #fff; }
+
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 
 html, body, #root { margin: 0; min-height: 100%; background: var(--bg); }
